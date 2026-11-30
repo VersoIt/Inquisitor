@@ -7,7 +7,7 @@ position, starts a worker or grants research approval.
 
 ## Operator Contract
 
-Apply migrations through `030_paper_account_fence.sql` with `cmd/migrate` first.
+Apply migrations through `031_paper_ticket_cancellations.sql` with `cmd/migrate` first.
 Use a PAPER/USDT config with live disabled, conservative research/cost policies,
 configured symbol/interval and a pool of at least two connections (one is reserved
 for the admission lock). Existing collectors must supply 256 closed candles, a
@@ -51,6 +51,11 @@ stage. This remains readable after revocation/staleness with the same configured
 policy checksum, but never authorizes entry. Changed IDs, scope or policy conflict.
 Every actual new evaluation needs its own stable run ID; this is run-level
 idempotency, not an autonomous one-evaluation-per-candle scheduler.
+
+[Ticket cancellation](paper-ticket-cancellation.md) preserves completed receipts
+as historical evidence. They do not prove the ticket is still active. A cancelled
+unfinished run cannot resume against its stale frozen account. Only a new explicit
+evaluation can source the reconciled flat account and pass all current gates.
 
 Errors, cancellation, lock/commit errors and output-write failures can follow
 committed journal writes. Reuse the **same run ID, source IDs, scope and config**;

@@ -100,6 +100,9 @@ func ValidatePaperRunInput(in PaperRunInput) error {
 		return fmt.Errorf("invalid paper run config, clock or runtime envelope")
 	}
 	m, a := in.Market, in.Account
+	if a.Inventory.CancelledTickets < 0 || a.Inventory.Tickets < a.Inventory.Fills || a.Inventory.CancelledTickets > a.Inventory.Tickets-a.Inventory.Fills || a.Inventory.PendingTickets != a.Inventory.Tickets-a.Inventory.Fills-a.Inventory.CancelledTickets {
+		return fmt.Errorf("paper run cancellation inventory is inconsistent")
+	}
 	if a.Revision < 0 {
 		return fmt.Errorf("paper run account revision is negative")
 	}

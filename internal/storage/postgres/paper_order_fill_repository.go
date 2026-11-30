@@ -3,9 +3,11 @@ package postgres
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/shopspring/decimal"
 
 	"github.com/VersoIt/Inquisitor/internal/backtest"
@@ -54,6 +56,10 @@ func (r *PaperOrderFillRepository) RecordOrderFill(ctx context.Context, fill dom
 		ON CONFLICT (fill_id) DO NOTHING
 	`, args...)
 	if err != nil {
+		var pg *pgconn.PgError
+		if errors.As(err, &pg) && pg.ConstraintName == "paper_fill_cancelled" {
+			return domainpaper.OrderFillStats{}, domainpaper.ErrTicketCancelled
+		}
 		return domainpaper.OrderFillStats{}, fmt.Errorf("insert paper order fill %s: %w", fill.FillID, err)
 	}
 	inserted, err := result.RowsAffected()

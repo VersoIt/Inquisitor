@@ -89,7 +89,7 @@ func TestPaperOrderTicketRepositorySQLMockTableDriven(t *testing.T) {
 					"reason", "created_at", "source_signal_id", "source_approval_id",
 				}).AddRow(append(paperOrderTicketRowValues(ticket), ticket.SourceSignalID, ticket.SourceApprovalID)...)
 				mock.ExpectQuery("SELECT ticket_id, validation_id, decision_id").
-					WithArgs(ticket.TicketID, ticket.ValidationID, ticket.DecisionID, ticket.IntentID, ticket.Symbol, ticket.Interval, now.Add(-time.Hour), now.Add(time.Hour), 20).
+					WithArgs(ticket.TicketID, ticket.ValidationID, ticket.DecisionID, ticket.IntentID, ticket.Symbol, ticket.Interval, now.Add(-time.Hour), now.Add(time.Hour), 20, false).
 					WillReturnRows(rows)
 
 				got, err := postgres.NewPaperOrderTicketRepository(db).ListOrderTickets(ctx, domainpaper.OrderTicketQuery{

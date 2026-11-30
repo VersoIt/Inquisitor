@@ -70,7 +70,7 @@ func TestAccountRepositoryCommitsOnlyCoherentReadSnapshots(t *testing.T) {
 									if scenario == "inventory error" {
 										inventory.WillReturnError(failure)
 									} else {
-										values := []driver.Value{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
+										values := []driver.Value{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
 										if scenario == "blocked pending" {
 											values[0] = 1
 											values[5] = 1
@@ -78,7 +78,7 @@ func TestAccountRepositoryCommitsOnlyCoherentReadSnapshots(t *testing.T) {
 										if scenario == "bad inventory" {
 											values[9] = 1
 										}
-										inventory.WillReturnRows(accountMockRows(11, values...))
+										inventory.WillReturnRows(accountMockRows(12, values...))
 									}
 								}
 							}

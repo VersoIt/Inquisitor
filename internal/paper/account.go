@@ -16,6 +16,7 @@ type AccountInventory struct {
 	Tickets, Fills, Positions, Closes, Events      int
 	PendingTickets, UnopenedFills, ActivePositions int
 	LegacyTrades, BrokenLinks, FutureRecords       int
+	CancelledTickets                               int `json:",omitempty"`
 }
 
 type AccountLedger struct {
@@ -71,14 +72,14 @@ func BuildAccountSnapshot(ledger AccountLedger, asOf time.Time) (AccountSnapshot
 	if len(ledger.Events) > MaxAccountLedgerRows || len(ledger.Closes) > MaxAccountLedgerRows {
 		return AccountSnapshot{}, fmt.Errorf("paper account ledger exceeds safety limit")
 	}
-	for _, count := range []int{n.Tickets, n.Fills, n.Positions, n.Closes, n.Events, n.PendingTickets, n.UnopenedFills, n.ActivePositions, n.LegacyTrades, n.BrokenLinks, n.FutureRecords} {
+	for _, count := range []int{n.Tickets, n.Fills, n.Positions, n.Closes, n.Events, n.PendingTickets, n.UnopenedFills, n.ActivePositions, n.LegacyTrades, n.BrokenLinks, n.FutureRecords, n.CancelledTickets} {
 		if count < 0 {
 			return AccountSnapshot{}, fmt.Errorf("negative paper account inventory")
 		}
 	}
 	if n.Events != len(ledger.Events) || n.Closes != len(ledger.Closes) ||
-		n.Tickets < n.Fills || n.Fills < n.Positions || n.Positions < n.Closes || n.Closes < n.Events ||
-		n.PendingTickets != n.Tickets-n.Fills || n.UnopenedFills != n.Fills-n.Positions ||
+		n.Tickets < n.Fills || n.CancelledTickets > n.Tickets-n.Fills || n.Fills < n.Positions || n.Positions < n.Closes || n.Closes < n.Events ||
+		n.PendingTickets != n.Tickets-n.Fills-n.CancelledTickets || n.UnopenedFills != n.Fills-n.Positions ||
 		n.ActivePositions != n.Positions-n.Closes || n.BrokenLinks != 0 || n.FutureRecords != 0 {
 		return AccountSnapshot{}, fmt.Errorf("paper account inventory/source links are inconsistent or future")
 	}

@@ -64,6 +64,10 @@ Configured PAPER risk now [reserves modeled entry costs during sizing](docs/pape
 before rounding to whole lots. Audit evidence records the version and reserve;
 actual fill guards remain in force and historical decisions remain replayable.
 
+`cmd/paper-cancel` now [cancels one unfilled paper ticket](docs/paper-ticket-cancellation.md)
+with immutable operator audit and a database fill/cancel fence. Cancellation releases
+pending inventory, not permission or money, and never sends an exchange request.
+
 ## Current Scope
 
 This repository has progressed from the Phase 1 market-data foundation through research and paper-validation lifecycle slices, and has started the Phase 7 risk boundary:

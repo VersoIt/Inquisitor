@@ -13,7 +13,7 @@ an atomic risk reservation or the complete signal-cycle operator runner.
 `FlatLedgerReady=true` requires RUNNING validation, positive equity, no pending
 tickets, no fills awaiting positions, no active positions, no closes awaiting
 accounting and no legacy offline-simulation trade journal. Every order-flow count
-must reconcile: tickets equal fills plus pending tickets; fills equal positions
+must reconcile: tickets equal fills plus cancelled and pending tickets; fills equal positions
 plus unopened fills; positions equal closes plus active positions.
 
 Every equity event must match its actual source close (identity, market, time,
@@ -85,6 +85,11 @@ Migration 030 adds a database-sourced `Revision` to the same account snapshot.
 Managed run/ticket/fill boundaries now fence it atomically against ledger writes;
 see [paper account fencing](paper-account-fence.md). Zero is retained only for
 pre-fencing historical input compatibility, not new operator admission.
+
+Migration 031 adds [immutable ticket cancellations](paper-ticket-cancellation.md).
+They release only unfilled pending inventory, advance revision once and leave
+equity unchanged. Future, foreign or overlapping filled/cancelled records fail
+reconciliation. Zero cancellation count is omitted for historical JSON compatibility.
 
 Domain tables cover exact decimal reconciliation, UTC Monday/day boundaries and
 timezones, conservative losses after recovery wins, peak, losing streak, empty and

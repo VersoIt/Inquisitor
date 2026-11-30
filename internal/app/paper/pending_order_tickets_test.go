@@ -51,7 +51,7 @@ func TestServiceListPendingOrderTicketsReturnsUnfilledTickets(t *testing.T) {
 		t.Fatalf("pending tickets mismatch: %#v", got.Tickets)
 	}
 	if len(tickets.queries) != 1 || tickets.queries[0].ValidationID != first.ValidationID ||
-		tickets.queries[0].Symbol != "BTCUSDT" || tickets.queries[0].Interval != "1" || tickets.queries[0].Limit != 10 {
+		tickets.queries[0].Symbol != "BTCUSDT" || tickets.queries[0].Interval != "1" || tickets.queries[0].Limit != 10 || !tickets.queries[0].ExcludeCancelled {
 		t.Fatalf("ticket query mismatch: %#v", tickets.queries)
 	}
 	if len(fills.queries) != 3 || fills.queries[0].ValidationID != first.ValidationID ||

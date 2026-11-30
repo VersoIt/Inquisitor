@@ -74,9 +74,10 @@ func (r *PaperOrderTicketRepository) ListOrderTickets(ctx context.Context, query
 		  AND ($6::text = '' OR interval = $6)
 		  AND ($7::timestamptz IS NULL OR created_at >= $7)
 		  AND ($8::timestamptz IS NULL OR created_at < $8)
+		  AND (NOT $10::boolean OR NOT EXISTS (SELECT 1 FROM paper_order_cancellations c WHERE c.ticket_id=paper_order_tickets.ticket_id))
 		ORDER BY created_at ASC, id ASC
 		LIMIT $9
-	`, strings.TrimSpace(query.TicketID), strings.TrimSpace(query.ValidationID), strings.TrimSpace(query.DecisionID), strings.TrimSpace(query.IntentID), strings.TrimSpace(query.Symbol), strings.TrimSpace(query.Interval), nullableTime(query.Start), nullableTime(query.End), limit)
+	`, strings.TrimSpace(query.TicketID), strings.TrimSpace(query.ValidationID), strings.TrimSpace(query.DecisionID), strings.TrimSpace(query.IntentID), strings.TrimSpace(query.Symbol), strings.TrimSpace(query.Interval), nullableTime(query.Start), nullableTime(query.End), limit, query.ExcludeCancelled)
 	if err != nil {
 		return nil, fmt.Errorf("list paper order tickets: %w", err)
 	}

@@ -72,12 +72,13 @@ func (s *Service) ListPendingOrderTickets(ctx context.Context, req ListPendingOr
 	}
 
 	tickets, err := s.tickets.ListOrderTickets(ctx, domainpaper.OrderTicketQuery{
-		ValidationID: validationID,
-		Symbol:       strings.TrimSpace(req.Symbol),
-		Interval:     strings.TrimSpace(req.Interval),
-		Start:        req.Start,
-		End:          req.End,
-		Limit:        scanLimit,
+		ValidationID:     validationID,
+		Symbol:           strings.TrimSpace(req.Symbol),
+		Interval:         strings.TrimSpace(req.Interval),
+		Start:            req.Start,
+		End:              req.End,
+		Limit:            scanLimit,
+		ExcludeCancelled: true,
 	})
 	if err != nil {
 		return ListPendingOrderTicketsResult{}, fmt.Errorf("list paper order tickets for pending selection: %w", err)

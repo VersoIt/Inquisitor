@@ -54,6 +54,7 @@ func (r *PaperAccountRepository) LoadPaperAccountLedger(ctx context.Context, q p
 		&n.Tickets, &n.Fills, &n.Positions, &n.Closes, &n.Events,
 		&n.PendingTickets, &n.UnopenedFills, &n.ActivePositions,
 		&n.LegacyTrades, &n.BrokenLinks, &n.FutureRecords,
+		&n.CancelledTickets,
 	)
 	if err != nil {
 		return paper.AccountLedger{}, fmt.Errorf("read account inventory: %w", err)
@@ -75,7 +76,8 @@ const accountInventorySQL = `SELECT
  (SELECT count(*) FROM paper_equity_events WHERE validation_id=$1),
  (SELECT count(*) FROM paper_order_tickets t
   LEFT JOIN paper_order_fills f ON f.ticket_id=t.ticket_id
-  WHERE t.validation_id=$1 AND f.fill_id IS NULL),
+  LEFT JOIN paper_order_cancellations c ON c.ticket_id=t.ticket_id
+  WHERE t.validation_id=$1 AND f.fill_id IS NULL AND c.ticket_id IS NULL),
  (SELECT count(*) FROM paper_order_fills f
   LEFT JOIN paper_open_positions p ON p.fill_id=f.fill_id
   WHERE f.validation_id=$1 AND p.position_id IS NULL),
@@ -104,12 +106,18 @@ const accountInventorySQL = `SELECT
    OR c.decision_id<>p.decision_id OR c.intent_id<>p.intent_id
    OR c.exchange<>p.exchange OR c.category<>p.category OR c.symbol<>p.symbol
    OR c.interval<>p.interval OR c.side<>p.side OR c.quantity<>p.quantity
-   OR c.entry_price<>p.entry_price OR c.entry_fee<>p.entry_fee OR c.opened_at<>p.opened_at)),
+   OR c.entry_price<>p.entry_price OR c.entry_fee<>p.entry_fee OR c.opened_at<>p.opened_at))
+ + (SELECT count(*) FROM paper_order_cancellations c JOIN paper_order_tickets t ON t.ticket_id=c.ticket_id
+    WHERE (c.validation_id=$1 OR t.validation_id=$1) AND (c.validation_id<>t.validation_id OR c.cancelled_at<t.created_at))
+ + (SELECT count(*) FROM paper_order_cancellations c JOIN paper_order_fills f ON f.ticket_id=c.ticket_id
+    WHERE c.validation_id=$1 OR f.validation_id=$1),
  (SELECT count(*) FROM paper_order_tickets WHERE validation_id=$1 AND created_at>$2)
  + (SELECT count(*) FROM paper_order_fills
     WHERE validation_id=$1 AND (filled_at>$2 OR recorded_at>$2))
  + (SELECT count(*) FROM paper_open_positions
-    WHERE validation_id=$1 AND (opened_at>$2 OR recorded_at>$2))`
+    WHERE validation_id=$1 AND (opened_at>$2 OR recorded_at>$2))
+ + (SELECT count(*) FROM paper_order_cancellations WHERE validation_id=$1 AND cancelled_at>$2),
+ (SELECT count(*) FROM paper_order_cancellations WHERE validation_id=$1)`
 
 func readAccountEvents(ctx context.Context, tx *sql.Tx, id string) ([]paper.EquityEvent, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT event_id,validation_id,close_id,position_id,exchange,category,symbol,interval,sequence_number,net_pnl::text,fees::text,equity_before::text,equity_after::text,occurred_at,recorded_at FROM paper_equity_events WHERE validation_id=$1 ORDER BY sequence_number LIMIT $2`, id, paper.MaxAccountLedgerRows+1)

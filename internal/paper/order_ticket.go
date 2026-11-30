@@ -70,15 +70,16 @@ type OrderTicketStats struct {
 }
 
 type OrderTicketQuery struct {
-	TicketID     string
-	ValidationID string
-	DecisionID   string
-	IntentID     string
-	Symbol       string
-	Interval     string
-	Start        time.Time
-	End          time.Time
-	Limit        int
+	TicketID         string
+	ValidationID     string
+	DecisionID       string
+	IntentID         string
+	Symbol           string
+	Interval         string
+	Start            time.Time
+	End              time.Time
+	Limit            int
+	ExcludeCancelled bool
 }
 
 type OrderTicketRepository interface {

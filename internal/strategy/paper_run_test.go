@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/VersoIt/Inquisitor/internal/paper"
 	"github.com/VersoIt/Inquisitor/internal/risk"
 	"github.com/VersoIt/Inquisitor/internal/strategy"
 	"github.com/VersoIt/Inquisitor/internal/testutil"
@@ -31,6 +32,43 @@ func TestPaperRunInputIdentityAndJSONRoundTrip(t *testing.T) {
 	got.Market.Quote.Mid = decimal.NewFromInt(101)
 	if err := strategy.ValidatePaperRunInput(got); err == nil {
 		t.Fatal("changed source bypassed checksum")
+	}
+}
+
+func TestPaperRunCancellationInventoryMustReconcile(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		inventory paper.AccountInventory
+		valid     bool
+	}{
+		{"historical empty", paper.AccountInventory{}, true},
+		{"cancelled flat", paper.AccountInventory{Tickets: 2, CancelledTickets: 2}, true},
+		{"unaccounted ticket", paper.AccountInventory{Tickets: 1}, false},
+		{"negative cancellation", paper.AccountInventory{CancelledTickets: -1}, false},
+		{"cancelled and filled", paper.AccountInventory{Tickets: 1, Fills: 1, CancelledTickets: 1}, false},
+		{"excess cancellations", paper.AccountInventory{CancelledTickets: 1}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := testutil.PaperRun(t)
+			in.Account.Inventory = tc.inventory
+			got, err := strategy.NewPaperRunInput(in)
+			if (err == nil) != tc.valid {
+				t.Fatalf("input %+v %v", got, err)
+			}
+			if tc.valid {
+				raw, err := json.Marshal(got)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var loaded strategy.PaperRunInput
+				if err := json.Unmarshal(raw, &loaded); err != nil {
+					t.Fatal(err)
+				}
+				if err := strategy.ValidatePaperRunInput(loaded); err != nil {
+					t.Fatal("durable cancellation input lost identity", err)
+				}
+			}
+		})
 	}
 }
 

@@ -52,7 +52,7 @@ avoiding concurrent SHARE-to-write lock upgrades.
 
 ## Deployment And Historical Inputs
 
-Pause writers, apply migrations through 030, and update all operator binaries
+Pause writers, apply migrations through 031, and update all operator binaries
 before resuming managed admission. No production database is migrated by tests.
 Old code without revision sourcing fails closed when trying to freeze new runs.
 
@@ -83,8 +83,10 @@ Actual fill guards still reject any remaining cost/price budget violation.
 
 Unmanaged validations retain legacy behavior. This fence is validation-local, not
 a global/correlated portfolio reservation or a marked open-account calculation.
-It does not admit further positions against an open account, implement ticket
-cancellation, establish exact research/code/config provenance, coordinate an
+Migration 031 adds [immutable ticket cancellation](paper-ticket-cancellation.md)
+under the same revision lock; only unfilled cancelled tickets release pending
+inventory. It does not admit further positions against an open account,
+establish exact research/code/config provenance, coordinate an
 autonomous worker, or atomically fence every Kill Switch transition. Application
 checks remain required. Privileged trigger disabling/TRUNCATE/manual coherent
 audit rewriting is outside the application trust boundary and is not supported.

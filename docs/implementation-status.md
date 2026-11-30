@@ -29,7 +29,7 @@ This is diagnostic evidence, not a retuned candidate or new trading permission.
 | 5: Validation | Chronological walk-forward, regime analysis, candidate/rejection gates | Parameter-stability report and full approval lifecycle alignment |
 | 6: Strategies/selector | Trade-signal boundary, strategies/selector, durable signal audit, reviewed PAPER binding CLI, linked risk/tickets, DB-backed market/flat-account sources and bounded trend operator with frozen inputs/recovery receipts | Autonomous worker, other operator strategy profiles, exact research-to-code/config provenance and universal admission wiring |
 | 7: Risk/Kill Switch | Decimal sizing, versioned PAPER entry-cost reserve with audit evidence, trade limits, market filters, persistent decisions and manual Kill Switch | Audit all automatic Kill Switch triggers and recovery paths; complete execution-model acceptance against specification |
-| 8: Paper | Order/fill/position/equity journals, costs, settlement, bounded execution cycle, signal-backed guards/reports, source inspection CLIs, sourced trend operator and database account/revision fencing for managed run/ticket/fill admission | Unified worker orchestration, admission for unmanaged paths, marked open-account context, global portfolio reservations and sustained paper acceptance |
+| 8: Paper | Order/fill/position/equity journals, immutable unfilled-ticket cancellation with fill/cancel fence, costs, settlement, bounded execution cycle, signal-backed guards/reports, source inspection CLIs, sourced trend operator and database account/revision fencing for managed run/ticket/fill admission | Unified worker orchestration, admission for unmanaged paths, marked open-account context, global portfolio reservations and sustained paper acceptance |
 | 9: Live micro | Explicit startup gates, submission journals, Bybit private adapters, reconciliation, operator commands | Complete live lifecycle including partial fills/exits/balance synchronization and acceptance after paper validation |
 | 10: Edge/meta | Selector accepts an explicit disabled/decayed flag | Rolling performance checks, baseline comparisons, persisted actions, automatic disabling and performance-aware selection |
 | 11: Portfolio | Risk engine checks supplied exposure/position count; validation-local realized account and flat-inventory reconciliation | Marked/global portfolio calculation, open-risk aggregation, reservations, strategy exposure and allocation constraints |
@@ -339,7 +339,7 @@ tracking/accounting remain available after revocation, with idempotent retries.
 PostgreSQL tests cover admission races without advisory locks, competing legacy
 writers, rollback/no-op retries, cross-search_path writes, managed fill checks,
 costed lifecycle recovery and pre-fencing completed-receipt compatibility. This
-is not global capital reservation, marked portfolio accounting, ticket cancellation
+is not global capital reservation, marked portfolio accounting
 or atomic fencing of every Kill Switch transition. Pre-fencing partial inputs
 need reconciliation. See `docs/paper-account-fence.md` for the exact scope.
 
@@ -357,3 +357,20 @@ the earlier coarse-lot headroom fixture. LONG/SHORT cost-corner, exact-boundary,
 tiny-value, invariance, ownership and corruption tests cover the new model. Exit
 costs, gaps, price drift, actual unmodeled fees, global allocation and sustained
 paper acceptance remain separate work. See `docs/paper-entry-cost-sizing.md`.
+
+## Paper Ticket Cancellation
+
+Migration 031 adds immutable, scoped cancellation for unfilled tickets and the
+explicitly armed `cmd/paper-cancel`. The application use case remains available
+without trading/research config; database guards serialize it against fills and
+advance revision once per actual event. Pending scans exclude cancellations before
+LIMIT, account inventory reconciles them without balance changes, and stopped
+validations do not regain permission. Old inputs/receipts remain historical;
+cancelled partial runs cannot automatically resume.
+
+Database-backed tests cover fill/cancel races, exact/conflicting concurrent retries,
+rollback, immutable raw writes, schema binding, stopped/revoked state and fresh
+admission after cancellation. CLI tests recover a committed cancellation after
+output failure. Prepared-run abandonment without a ticket, autonomous orchestration,
+global/marked accounting and sustained paper acceptance remain open. See
+`docs/paper-ticket-cancellation.md`.
