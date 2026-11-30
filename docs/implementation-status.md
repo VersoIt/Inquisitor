@@ -28,8 +28,8 @@ This is diagnostic evidence, not a retuned candidate or new trading permission.
 | 4: Research/backtest | Hypothesis import, experiments, rule evaluation, cost-aware fixed-horizon backtests, OOS, reports | Full metrics/report inventory and execution-model acceptance beyond fixed horizons |
 | 5: Validation | Chronological walk-forward, regime analysis, candidate/rejection gates | Parameter-stability report and full approval lifecycle alignment |
 | 6: Strategies/selector | Trade-signal boundary, strategies/selector, durable signal audit, reviewed PAPER binding CLI, linked risk/tickets, DB-backed market/flat-account sources and bounded trend operator with frozen inputs/recovery receipts | Autonomous worker, other operator strategy profiles, exact research-to-code/config provenance and universal admission wiring |
-| 7: Risk/Kill Switch | Decimal sizing, trade limits, market filters, persistent decisions and manual Kill Switch | Audit all automatic Kill Switch triggers and recovery paths against specification |
-| 8: Paper | Order/fill/position/equity journals, costs, settlement, bounded execution cycle, signal-backed guards/reports, source inspection CLIs and explicitly armed sourced trend operator with validation-local lock and durable retry inputs | Unified entry/exit orchestration, universal admission fencing, marked open-account context, portfolio reservations and sustained paper acceptance |
+| 7: Risk/Kill Switch | Decimal sizing, trade limits, market filters, persistent decisions and manual Kill Switch | Reserve modeled entry costs during sizing; audit all automatic Kill Switch triggers and recovery paths against specification |
+| 8: Paper | Order/fill/position/equity journals, costs, settlement, bounded execution cycle, signal-backed guards/reports, source inspection CLIs, sourced trend operator and database account/revision fencing for managed run/ticket/fill admission | Unified worker orchestration, admission for unmanaged paths, marked open-account context, global portfolio reservations and sustained paper acceptance |
 | 9: Live micro | Explicit startup gates, submission journals, Bybit private adapters, reconciliation, operator commands | Complete live lifecycle including partial fills/exits/balance synchronization and acceptance after paper validation |
 | 10: Edge/meta | Selector accepts an explicit disabled/decayed flag | Rolling performance checks, baseline comparisons, persisted actions, automatic disabling and performance-aware selection |
 | 11: Portfolio | Risk engine checks supplied exposure/position count; validation-local realized account and flat-inventory reconciliation | Marked/global portfolio calculation, open-risk aggregation, reservations, strategy exposure and allocation constraints |
@@ -324,5 +324,21 @@ unfilled ticket. Other pending/exposed/changed inventory is refused.
 Database-backed CLI tests verify ordinary/disabled/stopped runs, current research
 gates, revoked/missing bindings, stale data, blocked account, interrupted ticket/
 completion writes, late recovery and no fills. Worker scheduling, other strategy
-profiles, universal admission/execution fencing, marked/global portfolios and
+profiles, unmanaged admission, marked/global portfolios and
 exact research provenance remain open. See `docs/paper-signal-runner.md`.
+
+## Managed Paper Account Fencing
+
+Migration 030 versions validation-local accounts inside the same snapshot used by
+the account reader. Database triggers serialize journal writes and advance revision
+only for actual committed changes. Run freezing and ticket creation must match
+that revision; managed fills require a completed run and only its own ticket's
+revision delta. Legacy/manual admission cannot bypass managed run linkage. Exit
+tracking/accounting remain available after revocation, with idempotent retries.
+
+PostgreSQL tests cover admission races without advisory locks, competing legacy
+writers, rollback/no-op retries, cross-search_path writes, managed fill checks,
+costed lifecycle recovery and pre-fencing completed-receipt compatibility. This
+is not global capital reservation, marked portfolio accounting, ticket cancellation
+or atomic fencing of every Kill Switch transition. Pre-fencing partial inputs
+need reconciliation. See `docs/paper-account-fence.md` for the exact scope.

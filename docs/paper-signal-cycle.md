@@ -49,8 +49,10 @@ A stale saved approved decision with no ticket cannot be used to create a new on
 
 Revocation between generation and submission fails closed. Kill Switch activation
 in that interval is re-read by the risk service and produces a journaled rejection.
-No claim is made that the cycle atomically reserves risk across multiple signals,
-prevents all concurrent portfolio overcommitment or permits revoked/stale fills.
+Managed validations now have database revision fencing around frozen inputs,
+ticket creation and fill. The supplied-input cycle cannot create a new unmanaged
+ticket inside a managed validation; see `docs/paper-account-fence.md`. No claim
+is made that the cycle reserves capital globally or permits revoked/stale fills.
 
 ## Verification And Remaining Work
 

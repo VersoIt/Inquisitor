@@ -56,7 +56,9 @@ book liquidity. It rejects stale/corrupt sources and does not start trading.
 `cmd/paper-signal` now [runs one explicitly armed trend paper evaluation](docs/paper-signal-runner.md)
 from these sources, with frozen inputs, a validation-wide cooperative lock and
 recoverable receipts. It can journal one approved paper ticket, never a fill or
-exchange order. Autonomous scheduling and universal portfolio admission remain open.
+exchange order. [Database account fencing](docs/paper-account-fence.md) now also
+protects managed run/ticket/fill boundaries from stale accounts and legacy bypass.
+Autonomous scheduling and global portfolio admission remain open.
 
 ## Current Scope
 

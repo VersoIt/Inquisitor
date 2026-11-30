@@ -81,6 +81,11 @@ produce no successful snapshot. Connection parser errors do not disclose the DSN
 
 ## Verification
 
+Migration 030 adds a database-sourced `Revision` to the same account snapshot.
+Managed run/ticket/fill boundaries now fence it atomically against ledger writes;
+see [paper account fencing](paper-account-fence.md). Zero is retained only for
+pre-fencing historical input compatibility, not new operator admission.
+
 Domain tables cover exact decimal reconciliation, UTC Monday/day boundaries and
 timezones, conservative losses after recovery wins, peak, losing streak, empty and
 exhausted accounts, pending/partial/active operations, legacy data and corruption.

@@ -100,6 +100,9 @@ func ValidatePaperRunInput(in PaperRunInput) error {
 		return fmt.Errorf("invalid paper run config, clock or runtime envelope")
 	}
 	m, a := in.Market, in.Account
+	if a.Revision < 0 {
+		return fmt.Errorf("paper run account revision is negative")
+	}
 	if err := ValidatePaperMarketQuery(m.Query); err != nil {
 		return err
 	}

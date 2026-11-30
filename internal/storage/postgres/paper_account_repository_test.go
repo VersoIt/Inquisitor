@@ -43,6 +43,7 @@ func TestAccountRepositoryCommitsOnlyCoherentReadSnapshots(t *testing.T) {
 					validation.WillReturnError(failure)
 				} else {
 					validation.WillReturnRows(accountMockRows(12, paperValidationSQLArgs(t, f.Evidence.Validation)...))
+					mock.ExpectQuery("SELECT ledger_revision").WithArgs(q.ValidationID).WillReturnRows(accountMockRows(1, int64(42)))
 					events := mock.ExpectQuery("SELECT event_id,validation_id").WithArgs(q.ValidationID, paper.MaxAccountLedgerRows+1)
 					if scenario == "event query error" {
 						events.WillReturnError(failure)
@@ -94,7 +95,7 @@ func TestAccountRepositoryCommitsOnlyCoherentReadSnapshots(t *testing.T) {
 			}
 			ledger, err := postgres.NewPaperAccountRepository(db).LoadPaperAccountLedger(context.Background(), q)
 			if scenario == "flat" || scenario == "blocked pending" {
-				if err != nil || ledger.Validation.ValidationID != q.ValidationID {
+				if err != nil || ledger.Validation.ValidationID != q.ValidationID || ledger.Revision != 42 {
 					t.Fatalf("read snapshot %+v %v", ledger, err)
 				}
 				snapshot, err := paper.BuildAccountSnapshot(ledger, q.AsOf)
@@ -132,5 +133,31 @@ func TestAccountRepositoryRejectsInvalidCallsWithoutSQL(t *testing.T) {
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestAccountRepositoryRejectsUnavailableOrInvalidRevisionBeforeLedgerReads(t *testing.T) {
+	for _, revision := range []int64{-1, 0, 1} {
+		t.Run(fmt.Sprintf("revision_%d", revision), func(t *testing.T) {
+			db, mock := newSQLMock(t)
+			defer db.Close()
+			f := testutil.PaperApproval(t)
+			mock.ExpectBegin()
+			mock.ExpectQuery("SELECT validation_id,run_id").WithArgs(f.Grant.ValidationID).WillReturnRows(accountMockRows(12, paperValidationSQLArgs(t, f.Evidence.Validation)...))
+			query := mock.ExpectQuery("SELECT ledger_revision").WithArgs(f.Grant.ValidationID)
+			if revision == 1 {
+				query.WillReturnError(errors.New("revision query unavailable"))
+			} else {
+				query.WillReturnRows(accountMockRows(1, revision))
+			}
+			mock.ExpectRollback()
+			ledger, err := postgres.NewPaperAccountRepository(db).LoadPaperAccountLedger(context.Background(), paper.AccountLedgerQuery{ValidationID: f.Grant.ValidationID, AsOf: f.Now})
+			if err == nil || ledger.Validation.ValidationID != "" {
+				t.Fatal("invalid revision returned usable ledger", err)
+			}
+			if err := mock.ExpectationsWereMet(); err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }

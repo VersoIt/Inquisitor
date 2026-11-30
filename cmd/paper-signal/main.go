@@ -154,7 +154,7 @@ func run(ctx context.Context, args []string, out io.Writer, d dependencies) erro
 	return json.NewEncoder(out).Encode(struct {
 		Result  appstrategy.RunSourcedPaperResult
 		Warning string
-	}{result, "Durable PAPER outcome only, not a fill or execution permit. Replayed receipts are historical. No exchange calls. Trend profile is not proof of exact research provenance. This runner's validation lock does not reserve global capital or coordinate legacy writers."})
+	}{result, "Durable PAPER outcome only, not a fill or execution permit. Replayed receipts are historical. No exchange calls. Managed account revisions are fenced in PostgreSQL, not global capital reservations. Trend profile is not proof of exact research provenance."})
 }
 
 func buildRunner(db *sql.DB, cfg *config.Config, c clock.Clock, age time.Duration, stopATR, targetR decimal.Decimal) (runner, error) {

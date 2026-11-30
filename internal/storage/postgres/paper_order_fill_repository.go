@@ -36,7 +36,7 @@ func (r *PaperOrderFillRepository) RecordOrderFill(ctx context.Context, fill dom
 			JOIN paper_validation_records v ON v.validation_id=a.validation_id
 			WHERE e.decision_id=$4 AND a.revoked_at IS NULL
 			  AND v.status='RUNNING' AND v.validation_id=$3 AND t.validation_id=$3
-			FOR SHARE OF a, v
+			FOR NO KEY UPDATE OF v FOR SHARE OF a
 		)
 		INSERT INTO paper_order_fills (
 			fill_id, ticket_id, validation_id, decision_id, intent_id, exchange, category, symbol, interval,

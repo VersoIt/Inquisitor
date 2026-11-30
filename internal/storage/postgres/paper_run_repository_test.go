@@ -24,6 +24,13 @@ func TestPaperRunRepositoryRoundTripAndFirstWriteWins(t *testing.T) {
 	testutil.StorePaperApproval(t, db, testutil.PaperApproval(t))
 	repo := postgres.NewPaperRunRepository(db)
 	in := testutil.PaperRun(t)
+	if err := db.QueryRowContext(ctx, "SELECT ledger_revision FROM paper_validation_records WHERE validation_id=$1", in.ValidationID).Scan(&in.Account.Revision); err != nil {
+		t.Fatal(err)
+	}
+	in, err := strategy.NewPaperRunInput(in)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if _, err := repo.LoadPaperRun(ctx, in.RunID); !errors.Is(err, strategy.ErrPaperRunNotFound) {
 		t.Fatal(err)
 	}

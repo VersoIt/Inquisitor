@@ -7,7 +7,7 @@ position, starts a worker or grants research approval.
 
 ## Operator Contract
 
-Apply migrations through `029_paper_signal_runs.sql` with `cmd/migrate` first.
+Apply migrations through `030_paper_account_fence.sql` with `cmd/migrate` first.
 Use a PAPER/USDT config with live disabled, conservative research/cost policies,
 configured symbol/interval and a pool of at least two connections (one is reserved
 for the admission lock). Existing collectors must supply 256 closed candles, a
@@ -54,8 +54,8 @@ committed journal writes. Reuse the **same run ID, source IDs, scope and config*
 do not switch IDs to bypass an uncertain or rejected operation. Unfinished retries
 load the original input rather than recalculating it. Current account state must
 still match its snapshot, including ledger counts and UTC day/week boundaries.
-The only allowed inventory delta is this run's unique, committed, still-unfilled
-ticket; the lower submission service must independently verify its signal/risk
+The only allowed inventory/revision delta is this run's unique, committed,
+still-unfilled ticket (one revision increment); the lower submission service must independently verify its signal/risk
 provenance. Other pending tickets, changed equity/accounting or active positions
 deny automatic resume. The special case recovers evidence, not new exposure.
 
@@ -79,11 +79,14 @@ release after failure/cancellation/panic. CLI tests exercise the actual composed
 DB pipeline, stop/revocation, unapproved/insufficient research evidence, blocked
 accounts, interrupted ticket/completion writes and no duplicate/fill effects.
 
-The lock is cooperative, schema/validation-local and does not fence legacy/manual
-writers or the separate `paper-execute` runner. Do not run concurrent legacy
-admission/execution writers against this validation. Market/account reads are
-individually coherent, not one cross-source atomic capital reservation. Global/
-marked portfolio accounting, universal admission fencing, exact research-to-code/
+The advisory lock is cooperative, schema/validation-local. Migration 030 adds
+[database account fencing](paper-account-fence.md): once managed, new legacy/manual
+tickets are refused, all ledger writers serialize/advance revision, and fills
+require a completed run and an unchanged account apart from its ticket. Old
+unfinished inputs without revision proof require reconciliation, not auto-resume.
+Market/account reads remain individually coherent, not one cross-source atomic
+capital reservation. Global/marked portfolio accounting, admission for unmanaged
+validations, exact research-to-code/
 config provenance, autonomous scheduling, other strategy profiles, entry/exit
 orchestration and sustained live-data paper acceptance remain outstanding.
 No production-readiness or profitability claim follows from these tests.

@@ -170,6 +170,7 @@ func TestAccountSnapshotRejectsCorruptOrFutureSources(t *testing.T) {
 		name   string
 		mutate func(*paper.AccountLedger)
 	}{
+		{"negative revision", func(l *paper.AccountLedger) { l.Revision = -1 }},
 		{"inventory negative", func(l *paper.AccountLedger) { l.Inventory.PendingTickets = -1 }},
 		{"partial event read", func(l *paper.AccountLedger) { l.Inventory.Events++ }},
 		{"partial close read", func(l *paper.AccountLedger) { l.Inventory.Closes++ }},

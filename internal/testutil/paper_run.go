@@ -27,6 +27,7 @@ func PaperRun(t testing.TB) strategy.PaperRunInput {
 	if err != nil {
 		t.Fatal(err)
 	}
+	account.Revision = 1
 	in, err := strategy.NewPaperRunInput(strategy.PaperRunInput{RunID: "test.paper.run", ApprovalID: a.Grant.ApprovalID, ValidationID: a.Grant.ValidationID, ConfigSHA256: strings.Repeat("a", 64), CreatedAt: q.AsOf, Market: m, Account: account, Runtime: risk.RuntimeState{Mode: risk.ModePaper, TradingEnabled: true}})
 	if err != nil {
 		t.Fatal(err)

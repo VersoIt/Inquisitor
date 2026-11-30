@@ -35,6 +35,12 @@ func (r *PaperAccountRepository) LoadPaperAccountLedger(ctx context.Context, q p
 	if err != nil {
 		return paper.AccountLedger{}, fmt.Errorf("load account validation: %w", err)
 	}
+	if err := tx.QueryRowContext(ctx, `SELECT ledger_revision FROM paper_validation_records WHERE validation_id=$1`, q.ValidationID).Scan(&out.Revision); err != nil {
+		return paper.AccountLedger{}, fmt.Errorf("load account revision: %w", err)
+	}
+	if out.Revision <= 0 {
+		return paper.AccountLedger{}, fmt.Errorf("database account revision must be positive")
+	}
 	out.Events, err = readAccountEvents(ctx, tx, q.ValidationID)
 	if err != nil {
 		return paper.AccountLedger{}, err

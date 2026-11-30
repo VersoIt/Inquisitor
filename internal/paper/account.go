@@ -19,6 +19,7 @@ type AccountInventory struct {
 }
 
 type AccountLedger struct {
+	Revision   int64
 	Validation ValidationRecord
 	Events     []EquityEvent
 	Closes     []PositionClose
@@ -35,6 +36,8 @@ type AccountLedgerReader interface {
 }
 
 type AccountSnapshot struct {
+	// Zero is omitted to preserve checksums of pre-fencing historical run inputs.
+	Revision                  int64 `json:",omitempty"`
 	ValidationID              string
 	AsOf, DayStart, WeekStart time.Time
 	Inventory                 AccountInventory
@@ -55,6 +58,9 @@ func ValidateAccountLedgerQuery(q AccountLedgerQuery) error {
 // validation-local ledger. Open exposure requires marked portfolio accounting,
 // not an optimistic realized-only equity estimate.
 func BuildAccountSnapshot(ledger AccountLedger, asOf time.Time) (AccountSnapshot, error) {
+	if ledger.Revision < 0 {
+		return AccountSnapshot{}, fmt.Errorf("negative paper ledger revision")
+	}
 	v, n := ledger.Validation, ledger.Inventory
 	if err := ValidateValidationRecord(v); err != nil {
 		return AccountSnapshot{}, err
@@ -97,7 +103,7 @@ func BuildAccountSnapshot(ledger AccountLedger, asOf time.Time) (AccountSnapshot
 	utc := asOf.UTC()
 	day := time.Date(utc.Year(), utc.Month(), utc.Day(), 0, 0, 0, 0, time.UTC)
 	week := day.AddDate(0, 0, -(int(day.Weekday())+6)%7)
-	out := AccountSnapshot{ValidationID: v.ValidationID, AsOf: utc, DayStart: day, WeekStart: week, Inventory: n, Blockers: []string{}}
+	out := AccountSnapshot{Revision: ledger.Revision, ValidationID: v.ValidationID, AsOf: utc, DayStart: day, WeekStart: week, Inventory: n, Blockers: []string{}}
 	account := risk.AccountState{Equity: v.InitialBalance, DayStartEquity: v.InitialBalance, WeekStartEquity: v.InitialBalance, PeakEquity: v.InitialBalance}
 	for _, e := range orderEquityEvents(ledger.Events) {
 		c, ok := closes[e.CloseID]

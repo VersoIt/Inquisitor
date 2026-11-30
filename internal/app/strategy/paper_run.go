@@ -115,6 +115,9 @@ func (s *PaperRunService) Run(ctx context.Context, req RunSourcedPaperRequest) (
 				out = RunSourcedPaperResult{Receipt: *record.Receipt, Replayed: true}
 				return ctx.Err()
 			}
+			if in.Account.Revision == 0 {
+				return fmt.Errorf("pre-fencing partial run requires operator reconciliation, not automatic resume")
+			}
 			if err := s.checkResumeAccount(ctx, in); err != nil {
 				return err
 			}
@@ -126,6 +129,9 @@ func (s *PaperRunService) Run(ctx context.Context, req RunSourcedPaperRequest) (
 			account, err := s.deps.Account.Snapshot(ctx, req.ValidationID)
 			if err != nil {
 				return fmt.Errorf("source paper account: %w", err)
+			}
+			if account.Revision <= 0 {
+				return fmt.Errorf("paper runner requires a revisioned account source")
 			}
 			if market.Query.Scope != req.Scope {
 				return fmt.Errorf("paper source returned foreign market")
@@ -241,6 +247,11 @@ func (s *PaperRunService) checkResumeAccount(ctx context.Context, in strategy.Pa
 		}
 		want.Inventory.Tickets++
 		want.Inventory.PendingTickets++
+		// A pre-fencing input has no revision proof and cannot be resumed into a
+		// new ticket; its historical completed receipt remains readable.
+		if want.Revision > 0 {
+			want.Revision++
+		}
 		want.FlatLedgerReady = false
 		want.Account = nil
 		want.Blockers = []string{"pending_tickets"}

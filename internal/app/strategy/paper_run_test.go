@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -143,6 +144,66 @@ func (h *runHarness) ownPending() {
 	h.account.snapshot.Blockers = []string{"pending_tickets"}
 	h.account.snapshot.Inventory.Tickets++
 	h.account.snapshot.Inventory.PendingTickets++
+	if h.account.snapshot.Revision > 0 {
+		h.account.snapshot.Revision++
+	}
+}
+
+func TestSourcedPaperRunnerResumesOnlyExpectedRevisionDelta(t *testing.T) {
+	for _, extra := range []int64{0, 1} {
+		t.Run(fmt.Sprintf("extra_%d", extra), func(t *testing.T) {
+			h := newRunHarness(t)
+			h.account.snapshot.Revision = 12
+			h.journal.receiptBefore = true
+			if _, err := h.service(t).Run(context.Background(), h.req); err == nil {
+				t.Fatal("expected interrupted completion")
+			}
+			h.journal.receiptBefore = false
+			h.ownPending()
+			h.account.snapshot.Revision += extra
+			got, err := h.service(t).Run(context.Background(), h.req)
+			if extra == 0 {
+				if err != nil || !got.Replayed {
+					t.Fatalf("own single insert not recovered %+v %v", got, err)
+				}
+			} else if err == nil || got.Receipt.RunID != "" {
+				t.Fatal("unrelated ledger change ignored")
+			}
+		})
+	}
+}
+
+func TestSourcedPaperRunnerReadsOldReceiptsButDoesNotResumeOldPartialRuns(t *testing.T) {
+	for _, complete := range []bool{false, true} {
+		t.Run(fmt.Sprintf("complete_%t", complete), func(t *testing.T) {
+			h := newRunHarness(t)
+			h.journal.inputAfter = !complete
+			_, err := h.service(t).Run(context.Background(), h.req)
+			if (err == nil) != complete {
+				t.Fatal("unexpected initial run", err)
+			}
+			legacy := h.journal.record.Input
+			legacy.Account.Revision = 0
+			legacy, err = strategy.NewPaperRunInput(legacy)
+			if err != nil {
+				t.Fatal(err)
+			}
+			h.journal.record.Input = legacy
+			h.journal.inputAfter = false
+			if complete {
+				h.journal.record.Receipt.InputSHA256 = legacy.SHA256
+			}
+			h.account.err = errors.New("must not re-source legacy input")
+			got, err := h.service(t).Run(context.Background(), h.req)
+			if complete {
+				if err != nil || !got.Replayed {
+					t.Fatal("historical receipt unavailable", err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), "pre-fencing partial run") || got.Receipt.RunID != "" {
+				t.Fatal("old partial input resumed", err)
+			}
+		})
+	}
 }
 
 func TestSourcedPaperRunnerOutcomesAndHistoricalReceipts(t *testing.T) {
@@ -223,7 +284,7 @@ func TestSourcedPaperRunnerRecoversAmbiguousCommits(t *testing.T) {
 }
 
 func TestSourcedPaperRunnerFailClosedBoundaries(t *testing.T) {
-	for _, scenario := range []string{"busy", "journal read", "market read", "account read", "blocked account", "foreign market", "foreign approval account", "revoked", "input failure", "bad completion acknowledgement", "invalid ID", "cancelled"} {
+	for _, scenario := range []string{"busy", "journal read", "market read", "account read", "unrevisioned account", "blocked account", "foreign market", "foreign approval account", "revoked", "input failure", "bad completion acknowledgement", "invalid ID", "cancelled"} {
 		t.Run(scenario, func(t *testing.T) {
 			h := newRunHarness(t)
 			ctx := context.Background()
@@ -237,6 +298,8 @@ func TestSourcedPaperRunnerFailClosedBoundaries(t *testing.T) {
 				h.market.err = failure
 			case "account read":
 				h.account.err = failure
+			case "unrevisioned account":
+				h.account.snapshot.Revision = 0
 			case "blocked account":
 				h.ownPending()
 			case "foreign market":
