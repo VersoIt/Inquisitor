@@ -1,6 +1,8 @@
 package main
 
 import (
+	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +14,27 @@ import (
 	"github.com/VersoIt/Inquisitor/internal/config"
 	domainresearch "github.com/VersoIt/Inquisitor/internal/research"
 )
+
+func TestResearchGatePolicyRejectsNonFiniteConfigWithoutPanic(t *testing.T) {
+	for _, field := range []string{"profit factor", "expectancy", "drawdown"} {
+		for _, value := range []float64{math.NaN(), math.Inf(1), math.Inf(-1)} {
+			t.Run(fmt.Sprintf("%s/%v", field, value), func(t *testing.T) {
+				cfg := config.ResearchConfig{MinTrades: 200, MinProfitFactor: 1.15, MinExpectancyR: 0.05, MaxDrawdownPct: 15}
+				switch field {
+				case "profit factor":
+					cfg.MinProfitFactor = value
+				case "expectancy":
+					cfg.MinExpectancyR = value
+				case "drawdown":
+					cfg.MaxDrawdownPct = value
+				}
+				if _, err := researchGatePolicy(cfg); err == nil {
+					t.Fatal("nonfinite config accepted")
+				}
+			})
+		}
+	}
+}
 
 func TestWriteResearchReportTableDriven(t *testing.T) {
 	run, result := testReportRunResult(t)
@@ -109,6 +132,9 @@ func TestResearchGatePolicyBuildsEnabledPolicyFromConfig(t *testing.T) {
 	}
 	if !got.Enabled || got.MinTrades != 200 || !got.MinProfitFactor.Equal(decimal.RequireFromString("1.15")) || !got.MinExpectancy.Equal(decimal.RequireFromString("0.05")) {
 		t.Fatalf("policy mismatch: %#v", got)
+	}
+	if got.ExpectancyUnit != domainresearch.ExpectancyUnitR {
+		t.Fatal("CLI threshold must be expressed in R")
 	}
 	if !got.RequireOutOfSample || !got.RequireWalkForward || !got.RequireRegimeAnalysis || !got.RequireCosts {
 		t.Fatalf("policy conservative flags mismatch: %#v", got)

@@ -201,21 +201,7 @@ type researchReportWriteResult struct {
 }
 
 func researchGatePolicy(cfg config.ResearchConfig) (domainresearch.ResultGatePolicy, error) {
-	policy := domainresearch.ResultGatePolicy{
-		Enabled:               true,
-		MinTrades:             cfg.MinTrades,
-		MinProfitFactor:       decimal.NewFromFloat(cfg.MinProfitFactor),
-		MinExpectancy:         decimal.NewFromFloat(cfg.MinExpectancyR),
-		MaxDrawdownPct:        cfg.MaxDrawdownPct,
-		RequireOutOfSample:    cfg.RequireOutOfSample,
-		RequireWalkForward:    cfg.RequireWalkForward,
-		RequireRegimeAnalysis: cfg.RequireRegimeAnalysis,
-		RequireCosts:          true,
-	}
-	if err := domainresearch.ValidateResultGatePolicy(policy); err != nil {
-		return domainresearch.ResultGatePolicy{}, err
-	}
-	return policy, nil
+	return (config.Config{Research: cfg}).ResearchResultGatePolicy()
 }
 
 func writeResearchReport(pathValue, formatValue string, run domainresearch.Run, result domainresearch.Result, generatedAt time.Time) (researchReportWriteResult, error) {

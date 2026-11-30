@@ -26,6 +26,12 @@ out-of-sample evidence, passing walk-forward folds and RUNNING validation. The
 confirmation flag cannot override those checks. The same policy mapping is used
 by the existing source-backed paper entry guard; thresholds are not loosened.
 
+`min_expectancy_r` now requires separate R expectancy covering every evaluated
+trade. Currency-only history, a partial R sample or a legacy currency policy
+cannot authorize a new grant/entry. See the [unit-safe gate](research-expectancy-gate.md)
+for the fixed-horizon limitation and evidence requirements. Show/revoke remain
+available; do not relabel old currency metrics as R to bypass a refusal.
+
 The original grant/time is immutable. A retry at the exact original clock can be
 skipped; a new invocation with the same ID and a later grant time conflicts. After
 an ambiguous response, use `show` before deciding how to proceed. Do not create

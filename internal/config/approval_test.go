@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/VersoIt/Inquisitor/internal/config"
+	"github.com/VersoIt/Inquisitor/internal/research"
 )
 
 func TestPaperApprovalPolicyMappingAndConservativeBoundaries(t *testing.T) {
@@ -42,6 +43,9 @@ func TestPaperApprovalPolicyMappingAndConservativeBoundaries(t *testing.T) {
 			}
 			assertDecimalEqual(t, "PF", p.MinProfitFactor, "1.15")
 			assertDecimalEqual(t, "expectancy", p.MinExpectancy, "0.05")
+			if p.ExpectancyUnit != research.ExpectancyUnitR {
+				t.Fatal("configured threshold lost its R unit")
+			}
 			if !p.Enabled || !p.RequireCosts || !p.RequireOutOfSample || !p.RequireWalkForward || !p.RequireRegimeAnalysis || p.MinTrades != c.Research.MinTrades || p.MaxDrawdownPct != c.Research.MaxDrawdownPct {
 				t.Fatalf("mapping mismatch: %+v", p)
 			}

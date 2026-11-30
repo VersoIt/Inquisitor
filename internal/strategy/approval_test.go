@@ -61,7 +61,7 @@ func TestPaperApprovalRejectsChangedOrInsufficientEvidence(t *testing.T) {
 		{"future grant", func(f *testutil.ApprovalFixture) { f.Grant.GrantedAt = f.Now.Add(time.Second) }},
 		{"too few trades", func(f *testutil.ApprovalFixture) { f.Policy.MinTrades = 101 }},
 		{"weak overall PF", func(f *testutil.ApprovalFixture) { f.Evidence.Result.Metrics.ProfitFactor = "1.01" }},
-		{"weak overall expectancy", func(f *testutil.ApprovalFixture) { f.Evidence.Result.Metrics.Expectancy = "0" }},
+		{"weak overall R expectancy", func(f *testutil.ApprovalFixture) { f.Evidence.Result.Metrics.ExpectancyR = "0" }},
 		{"weak OOS PF", func(f *testutil.ApprovalFixture) { f.Evidence.Result.Metrics.OutOfSampleProfitFactor = "1" }},
 		{"undefined OOS PF", func(f *testutil.ApprovalFixture) { f.Evidence.Result.Metrics.OutOfSampleProfitFactorDefined = false }},
 		{"negative OOS PnL", func(f *testutil.ApprovalFixture) { f.Evidence.Result.Metrics.OutOfSampleNetPnL = "-1" }},

@@ -41,6 +41,8 @@ type Metrics struct {
 	TotalFees                      string  `json:"total_fees,omitempty"`
 	NetPnL                         string  `json:"net_pnl,omitempty"`
 	Expectancy                     string  `json:"expectancy,omitempty"`
+	ExpectancyR                    string  `json:"expectancy_r,omitempty"`
+	RiskNormalizedTrades           int     `json:"risk_normalized_trades,omitempty"`
 	ProfitFactor                   string  `json:"profit_factor,omitempty"`
 	ProfitFactorDefined            bool    `json:"profit_factor_defined,omitempty"`
 	WinRatePct                     float64 `json:"win_rate_pct,omitempty"`
@@ -311,6 +313,7 @@ func validateMetrics(finalStatus Status, outcome Outcome, metrics Metrics) []str
 	problems = append(problems, validateOptionalDecimalMetric("metrics.total_fees", metrics.TotalFees, true)...)
 	problems = append(problems, validateOptionalDecimalMetric("metrics.net_pnl", metrics.NetPnL, false)...)
 	problems = append(problems, validateOptionalDecimalMetric("metrics.expectancy", metrics.Expectancy, false)...)
+	problems = append(problems, validateRExpectancyMetrics(metrics)...)
 	problems = append(problems, validateOptionalDecimalMetric("metrics.profit_factor", metrics.ProfitFactor, true)...)
 	problems = append(problems, validateOptionalDecimalMetric("metrics.initial_equity", metrics.InitialEquity, true)...)
 	problems = append(problems, validateOptionalDecimalMetric("metrics.final_equity", metrics.FinalEquity, false)...)

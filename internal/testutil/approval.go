@@ -49,6 +49,9 @@ func PaperApproval(t testing.TB) ApprovalFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Synthetic fixture evidence is explicit; never infer R from currency expectancy.
+	result.Metrics.ExpectancyR = "0.1"
+	result.Metrics.RiskNormalizedTrades = result.Metrics.Trades
 	run, err = research.FinalizeRun(run, result)
 	if err != nil {
 		t.Fatal(err)
@@ -67,6 +70,7 @@ func PaperApproval(t testing.TB) ApprovalFixture {
 	}
 	grant := strategy.PaperApproval{ApprovalID: "approval_test_grant", ValidationID: validation.ValidationID, RunID: run.RunID, HypothesisName: h.Name, HypothesisVersion: h.Version, HypothesisSHA256: h.ContentSHA256, StrategyName: strategy.NameTrend, Exchange: "bybit", Category: "linear", Symbol: "BTCUSDT", Interval: "1", ReviewedBy: "test_operator", Reason: "Reviewed for paper validation", GrantedAt: now.Add(-10 * time.Minute)}
 	policy := research.ResultGatePolicy{Enabled: true, MinTrades: 100, MinProfitFactor: decimal.RequireFromString("1.15"), MinExpectancy: decimal.RequireFromString("0.05"), MaxDrawdownPct: 15, RequireCosts: true, RequireOutOfSample: true, RequireWalkForward: true, RequireRegimeAnalysis: true}
+	policy.ExpectancyUnit = research.ExpectancyUnitR
 	f := ApprovalFixture{Grant: grant, Evidence: strategy.PaperApprovalEvidence{Hypothesis: h, Run: run, Result: result, Validation: validation}, Policy: policy, Now: now}
 	if err := strategy.CheckPaperApprovalEvidence(grant, f.Evidence, policy, now); err != nil {
 		t.Fatal(err)

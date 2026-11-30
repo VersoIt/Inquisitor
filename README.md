@@ -68,6 +68,10 @@ actual fill guards remain in force and historical decisions remain replayable.
 with immutable operator audit and a database fill/cancel fence. Cancellation releases
 pending inventory, not permission or money, and never sends an exchange request.
 
+Configured research/PAPER admission now [keeps R expectancy separate from money](docs/research-expectancy-gate.md).
+Currency-only or incomplete R evidence cannot pass `min_expectancy_r`; generic
+fixed-horizon runs remain INCONCLUSIVE until actual initial-risk data is available.
+
 ## Current Scope
 
 This repository has progressed from the Phase 1 market-data foundation through research and paper-validation lifecycle slices, and has started the Phase 7 risk boundary:

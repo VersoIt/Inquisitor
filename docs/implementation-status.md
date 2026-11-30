@@ -17,7 +17,15 @@ The audit also identifies research-semantic gaps not implied by older inventory
 wording below: currency expectancy is compared to an R-named threshold; regime
 coverage is labeled analysis without per-regime performance; fixed folds lack
 train-window parameter selection/stability; entry-time splits do not purge
-positions crossing the boundary. These remain open despite green current tests.
+positions crossing the boundary. Green tests alone do not close these gaps.
+
+The first [audit follow-up](research-expectancy-gate.md) now fixes unit confusion:
+configured research/PAPER policies require separate R expectancy with complete
+trade coverage, and reject a currency-only or stale gate pass. Legacy results
+remain readable, but cannot supply current R authority. Generic fixed-horizon
+runs without initial-risk observations remain INCONCLUSIVE. Computing/verifying
+those observations and the other research issues remain open; the 72/128 baseline
+is unchanged because no entire partial roadmap item is finished by this fix.
 
 Delivery priority: finish the original specification in verified vertical slices,
 without confusing completed infrastructure with a profitable strategy. Admission

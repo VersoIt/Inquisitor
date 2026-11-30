@@ -35,6 +35,9 @@ It is not proof of equivalence to a particular backtest or strategy code build.
 Configured PAPER policy now includes versioned entry-cost sizing, which changes
 its fingerprint and refuses automatic reuse of an old-policy run. See
 [entry cost sizing](paper-entry-cost-sizing.md) for the formula and replay limits.
+The explicit [R expectancy policy](research-expectancy-gate.md) also changes this
+fingerprint. Old currency-only results remain historical, not current entry
+authority; never edit a frozen input/hash to force an old-policy run to resume.
 Metadata age defaults to 24h (maximum 24h); operation timeout defaults to 15s.
 
 ## Durable Input And Recovery

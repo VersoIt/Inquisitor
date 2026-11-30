@@ -3,6 +3,8 @@ package research
 import (
 	"errors"
 	"fmt"
+	"math"
+	"slices"
 	"strings"
 
 	"github.com/shopspring/decimal"
@@ -13,6 +15,7 @@ type ResultGatePolicy struct {
 	MinTrades             int             `json:"min_trades"`
 	MinProfitFactor       decimal.Decimal `json:"min_profit_factor"`
 	MinExpectancy         decimal.Decimal `json:"min_expectancy"`
+	ExpectancyUnit        ExpectancyUnit  `json:"expectancy_unit,omitempty"`
 	MaxDrawdownPct        float64         `json:"max_drawdown_pct"`
 	RequireOutOfSample    bool            `json:"require_out_of_sample"`
 	RequireWalkForward    bool            `json:"require_walk_forward"`
@@ -59,6 +62,9 @@ func EvaluateMetricsGates(metrics Metrics, policy ResultGatePolicy) (ResultGateE
 	if err := ValidateResultGatePolicy(policy); err != nil {
 		return ResultGateEvaluation{}, err
 	}
+	if problems := validateRExpectancyMetrics(metrics); len(problems) > 0 {
+		return ResultGateEvaluation{}, fmt.Errorf("invalid R expectancy evidence: %s", strings.Join(problems, "; "))
+	}
 
 	evaluation := ResultGateEvaluation{
 		Enabled: policy.Enabled,
@@ -103,12 +109,14 @@ func EvaluateMetricsGates(metrics Metrics, policy ResultGatePolicy) (ResultGateE
 		}
 		addCheck(check)
 	}
-	if policy.MinExpectancy.GreaterThan(decimal.Zero) {
-		check, err := decimalMetricGateCheck("expectancy", metrics.Expectancy, policy.MinExpectancy, "gate_expectancy")
+	if policy.MinExpectancy.GreaterThan(decimal.Zero) || policy.ExpectancyUnit == ExpectancyUnitR {
+		checks, err := expectancyGateChecks(metrics, policy)
 		if err != nil {
 			return ResultGateEvaluation{}, err
 		}
-		addCheck(check)
+		for _, check := range checks {
+			addCheck(check)
+		}
 	}
 	if policy.MaxDrawdownPct > 0 {
 		addCheck(ResultGateCheck{
@@ -166,8 +174,12 @@ func EvaluateMetricsGates(metrics Metrics, policy ResultGatePolicy) (ResultGateE
 }
 
 func DecideResultFromGates(metrics Metrics, policy ResultGatePolicy, evaluation ResultGateEvaluation) (ResultGateDecision, error) {
-	if err := ValidateResultGatePolicy(policy); err != nil {
+	expected, err := EvaluateMetricsGates(metrics, policy)
+	if err != nil {
 		return ResultGateDecision{}, err
+	}
+	if evaluation.Enabled != expected.Enabled || evaluation.Passed != expected.Passed || !slices.Equal(evaluation.Checks, expected.Checks) || !slices.Equal(evaluation.Reasons, expected.Reasons) {
+		return ResultGateDecision{}, fmt.Errorf("research gate evaluation does not match current metrics and policy")
 	}
 	if !policy.Enabled {
 		return ResultGateDecision{
@@ -214,7 +226,13 @@ func ValidateResultGatePolicy(policy ResultGatePolicy) error {
 	if policy.MinExpectancy.IsNegative() {
 		problems = append(problems, "min_expectancy must be greater than or equal to zero")
 	}
-	if policy.MaxDrawdownPct < 0 || policy.MaxDrawdownPct > 100 {
+	if policy.ExpectancyUnit != ExpectancyUnitLegacyQuote && policy.ExpectancyUnit != ExpectancyUnitQuote && policy.ExpectancyUnit != ExpectancyUnitR {
+		problems = append(problems, "expectancy_unit must be R or QUOTE (absent only for legacy quote policies)")
+	}
+	if policy.ExpectancyUnit == ExpectancyUnitR && (policy.MinExpectancy.Exponent() < -maxRDecimalDigits || policy.MinExpectancy.Exponent() > maxRDecimalDigits) {
+		problems = append(problems, "R expectancy threshold exponent is outside supported precision")
+	}
+	if math.IsNaN(policy.MaxDrawdownPct) || math.IsInf(policy.MaxDrawdownPct, 0) || policy.MaxDrawdownPct < 0 || policy.MaxDrawdownPct > 100 {
 		problems = append(problems, "max_drawdown_pct must be between 0 and 100")
 	}
 	if len(problems) > 0 {
@@ -225,6 +243,9 @@ func ValidateResultGatePolicy(policy ResultGatePolicy) error {
 
 func incompleteValidationReasons(metrics Metrics, policy ResultGatePolicy) []string {
 	var reasons []string
+	if policy.ExpectancyUnit == ExpectancyUnitR && !hasCompleteRExpectancy(metrics) {
+		reasons = append(reasons, "validation_incomplete:expectancy_r")
+	}
 	if policy.RequireOutOfSample && !metrics.OutOfSample {
 		reasons = append(reasons, "validation_incomplete:out_of_sample")
 	}

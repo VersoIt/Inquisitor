@@ -100,7 +100,7 @@ func ValidatePaperApprovalPolicy(p research.ResultGatePolicy) error {
 	if err := research.ValidateResultGatePolicy(p); err != nil {
 		return err
 	}
-	if !p.Enabled || p.MinTrades < 100 || !p.MinProfitFactor.GreaterThan(decimal.NewFromInt(1)) || !p.MinExpectancy.IsPositive() || p.MaxDrawdownPct <= 0 || math.IsNaN(p.MaxDrawdownPct) || math.IsInf(p.MaxDrawdownPct, 0) || !p.RequireCosts || !p.RequireOutOfSample || !p.RequireWalkForward || !p.RequireRegimeAnalysis {
+	if !p.Enabled || p.ExpectancyUnit != research.ExpectancyUnitR || p.MinTrades < 100 || !p.MinProfitFactor.GreaterThan(decimal.NewFromInt(1)) || !p.MinExpectancy.IsPositive() || p.MaxDrawdownPct <= 0 || math.IsNaN(p.MaxDrawdownPct) || math.IsInf(p.MaxDrawdownPct, 0) || !p.RequireCosts || !p.RequireOutOfSample || !p.RequireWalkForward || !p.RequireRegimeAnalysis {
 		return fmt.Errorf("paper approval requires enabled conservative research gates")
 	}
 	return nil
@@ -174,8 +174,11 @@ func CheckPaperApprovalEvidence(a PaperApproval, e PaperApprovalEvidence, policy
 		return err
 	}
 	m := result.Metrics
-	if !gates.CandidateEligible || m.WalkForwardFolds <= 0 || m.WalkForwardPassedFolds != m.WalkForwardFolds || m.WalkForwardFailedFolds != 0 || m.WalkForwardTrades <= 0 {
-		return fmt.Errorf("paper approval research gates or walk-forward folds failed")
+	if !gates.CandidateEligible {
+		return fmt.Errorf("paper approval research gates failed: %s", strings.Join(gates.Reasons, ", "))
+	}
+	if m.WalkForwardFolds <= 0 || m.WalkForwardPassedFolds != m.WalkForwardFolds || m.WalkForwardFailedFolds != 0 || m.WalkForwardTrades <= 0 {
+		return fmt.Errorf("paper approval walk-forward folds failed")
 	}
 	pf, err := decimal.NewFromString(m.OutOfSampleProfitFactor)
 	if err != nil || !m.OutOfSampleProfitFactorDefined || pf.LessThan(policy.MinProfitFactor) {

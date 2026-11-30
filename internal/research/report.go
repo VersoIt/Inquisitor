@@ -200,6 +200,12 @@ func RenderReportMarkdown(report Report) ([]byte, error) {
 		{"Out of sample", strconv.FormatBool(report.Result.Metrics.OutOfSample)},
 		{"Walk forward", strconv.FormatBool(report.Result.Metrics.WalkForward)},
 	}
+	if report.Result.Metrics.ExpectancyR != "" {
+		rows = append(rows,
+			markdownRow{"Expectancy (R)", report.Result.Metrics.ExpectancyR},
+			markdownRow{"Risk-normalized trades", fmt.Sprintf("%d/%d", report.Result.Metrics.RiskNormalizedTrades, report.Result.Metrics.Trades)},
+		)
+	}
 	if report.Result.Metrics.OutOfSample || report.Result.Metrics.InSampleTrades+report.Result.Metrics.OutOfSampleTrades > 0 {
 		rows = append(rows,
 			markdownRow{"In-sample trades", strconv.Itoa(report.Result.Metrics.InSampleTrades)},
@@ -320,6 +326,9 @@ func formatFloat(value float64) string {
 func reportSafety(result Result) ReportSafety {
 	metrics := result.Metrics
 	gaps := []string{"live_execution_not_implemented"}
+	if !hasCompleteRExpectancy(metrics) {
+		gaps = append(gaps, "risk_normalized_expectancy_missing_or_incomplete")
+	}
 	if result.Outcome != OutcomeCandidate {
 		gaps = append(gaps, "candidate_outcome_not_reached")
 	}
