@@ -15,15 +15,13 @@ func NewTradeRiskEngine(policy Policy) (*TradeRiskEngine, error) {
 	if err := ValidatePolicy(policy); err != nil {
 		return nil, err
 	}
-	policy.AllowedSymbols = append([]string(nil), policy.AllowedSymbols...)
+	policy = policy.Clone()
 	return &TradeRiskEngine{policy: policy}, nil
 }
 
 // PolicySnapshot returns an owned copy for reproducible risk audits.
 func (e *TradeRiskEngine) PolicySnapshot() Policy {
-	policy := e.policy
-	policy.AllowedSymbols = append([]string(nil), policy.AllowedSymbols...)
-	return policy
+	return e.policy.Clone()
 }
 
 func (e *TradeRiskEngine) Evaluate(input EvaluationInput) (Decision, error) {
@@ -86,9 +84,14 @@ func (e *TradeRiskEngine) Evaluate(input EvaluationInput) (Decision, error) {
 		(intent.Side == SideShort && intent.TakeProfit.LessThan(intent.EntryPrice) && intent.TakeProfit.IsPositive())
 	add("take_profit_valid", takeProfitValid, "take_profit_invalid_for_side")
 
-	add("daily_loss_available", accountValid && belowLossLimit(input.Account.DailyLoss, input.Account.DayStartEquity, e.policy.MaxDailyLossPct), "daily_loss_limit_exceeded")
-	add("weekly_loss_available", accountValid && belowLossLimit(input.Account.WeeklyLoss, input.Account.WeekStartEquity, e.policy.MaxWeeklyLossPct), "weekly_loss_limit_exceeded")
-	add("drawdown_available", accountValid && belowDrawdownLimit(input.Account.Equity, input.Account.PeakEquity, e.policy.MaxTotalDrawdownPct), "total_drawdown_limit_exceeded")
+	lossAvailable, drawdownAvailable := belowLossLimit, belowDrawdownLimit
+	if e.policy.EntryCosts != nil {
+		lossAvailable = belowExactLossLimit
+		drawdownAvailable = belowExactDrawdownLimit
+	}
+	add("daily_loss_available", accountValid && lossAvailable(input.Account.DailyLoss, input.Account.DayStartEquity, e.policy.MaxDailyLossPct), "daily_loss_limit_exceeded")
+	add("weekly_loss_available", accountValid && lossAvailable(input.Account.WeeklyLoss, input.Account.WeekStartEquity, e.policy.MaxWeeklyLossPct), "weekly_loss_limit_exceeded")
+	add("drawdown_available", accountValid && drawdownAvailable(input.Account.Equity, input.Account.PeakEquity, e.policy.MaxTotalDrawdownPct), "total_drawdown_limit_exceeded")
 	add("losing_streak_available", accountValid && input.Account.LosingStreak < e.policy.MaxLosingStreak, "losing_streak_limit_exceeded")
 	add("position_slot_available", accountValid && input.Account.OpenPositions < e.policy.MaxOpenPositions, "max_open_positions_reached")
 	add("symbol_allowed", input.Market.SymbolAllowed && symbolAllowed(intent.Symbol, e.policy.AllowedSymbols), "symbol_not_allowed")
@@ -113,24 +116,52 @@ func (e *TradeRiskEngine) Evaluate(input EvaluationInput) (Decision, error) {
 		riskPct = decimal.Min(e.policy.RiskPerTradePct, intent.HypothesisMaxRiskPct)
 	}
 	riskAmount := decimal.Zero
-	rawQuantity := decimal.Zero
 	finalQuantity := decimal.Zero
+	var sizing *EntryCostSizing
 	if accountValid && stopGeometryValid && instrumentValid && riskPct.IsPositive() {
-		riskAmount = input.Account.Equity.Mul(riskPct).Div(decimal.NewFromInt(100))
-		rawQuantity = riskAmount.Div(stopDistance)
-		finalQuantity = roundDownToStep(rawQuantity, input.Market.Instrument.QuantityStep)
+		if e.policy.EntryCosts == nil {
+			// Preserve historical unversioned decisions exactly during audit replay.
+			riskAmount = input.Account.Equity.Mul(riskPct).Div(decimal.NewFromInt(100))
+			finalQuantity = roundDownToStep(riskAmount.Div(stopDistance), input.Market.Instrument.QuantityStep)
+		} else {
+			riskAmount = input.Account.Equity.Mul(riskPct).Shift(-2)
+			estimate, err := calculateEntryCostSizing(intent, input.Market.Instrument.QuantityStep, riskAmount, stopDistance, e.policy)
+			if err == nil {
+				sizing = &estimate
+				finalQuantity = estimate.Quantity
+			}
+		}
+	}
+	if e.policy.EntryCosts != nil {
+		add("entry_costs_reserved", sizing != nil, "entry_cost_reserve_invalid")
+		decision.Checks[len(decision.Checks)-1].Sizing = sizing
 	}
 	quantityValid := finalQuantity.IsPositive() && instrumentValid && finalQuantity.LessThanOrEqual(input.Market.Instrument.MaxOrderQuantity)
 	add("quantity_valid", quantityValid, "calculated_quantity_invalid")
 	add("quantity_step_respected", quantityValid && aligned(finalQuantity, input.Market.Instrument.QuantityStep), "quantity_not_aligned_to_step")
 	add("min_order_quantity", quantityValid && finalQuantity.GreaterThanOrEqual(input.Market.Instrument.MinOrderQuantity), "quantity_below_minimum")
 	notional := finalQuantity.Mul(intent.EntryPrice)
-	add("min_notional", quantityValid && notional.GreaterThanOrEqual(input.Market.Instrument.MinNotional), "notional_below_minimum")
+	minimumNotional := notional
+	if sizing != nil {
+		minimumNotional = finalQuantity.Mul(sizing.MinEntryPrice)
+		notional = finalQuantity.Mul(sizing.MaxEntryPrice)
+	}
+	add("min_notional", quantityValid && minimumNotional.GreaterThanOrEqual(input.Market.Instrument.MinNotional), "notional_below_minimum")
 	maxLoss := finalQuantity.Mul(stopDistance)
-	add("trade_risk_within_budget", quantityValid && maxLoss.IsPositive() && maxLoss.LessThanOrEqual(riskAmount), "trade_risk_budget_exceeded")
+	withinBudget := maxLoss.LessThanOrEqual(riskAmount)
+	if sizing != nil {
+		withinBudget = withinBudget && sizing.ReservedLoss.LessThanOrEqual(riskAmount)
+	}
+	add("trade_risk_within_budget", quantityValid && maxLoss.IsPositive() && withinBudget, "trade_risk_budget_exceeded")
 	portfolioLimit := input.Account.Equity.Mul(e.policy.MaxPortfolioExposurePct).Div(decimal.NewFromInt(100))
+	if e.policy.EntryCosts != nil {
+		portfolioLimit = input.Account.Equity.Mul(e.policy.MaxPortfolioExposurePct).Shift(-2)
+	}
 	add("portfolio_exposure", accountValid && quantityValid && input.Account.TotalExposure.Add(notional).LessThanOrEqual(portfolioLimit), "portfolio_exposure_limit_exceeded")
 	correlatedLimit := input.Account.Equity.Mul(e.policy.MaxCorrelatedExposurePct).Div(decimal.NewFromInt(100))
+	if e.policy.EntryCosts != nil {
+		correlatedLimit = input.Account.Equity.Mul(e.policy.MaxCorrelatedExposurePct).Shift(-2)
+	}
 	add("correlated_exposure", accountValid && quantityValid && input.Account.CorrelatedExposure.Add(notional).LessThanOrEqual(correlatedLimit), "correlated_exposure_limit_exceeded")
 
 	decision.Approved = allChecksPassed(decision.Checks)
@@ -202,6 +233,14 @@ func belowLossLimit(loss, base, limitPct decimal.Decimal) bool {
 	}
 	limit := base.Mul(limitPct).Div(decimal.NewFromInt(100))
 	return loss.LessThan(limit)
+}
+
+func belowExactLossLimit(loss, base, limitPct decimal.Decimal) bool {
+	return !loss.IsNegative() && base.IsPositive() && loss.LessThan(base.Mul(limitPct).Shift(-2))
+}
+
+func belowExactDrawdownLimit(equity, peak, limitPct decimal.Decimal) bool {
+	return equity.IsPositive() && peak.GreaterThanOrEqual(equity) && peak.IsPositive() && peak.Sub(equity).Mul(decimal.NewFromInt(100)).LessThan(peak.Mul(limitPct))
 }
 
 func belowDrawdownLimit(equity, peak, limitPct decimal.Decimal) bool {

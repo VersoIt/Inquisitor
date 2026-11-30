@@ -87,6 +87,9 @@ func CheckPaperSignalFillBudget(e PaperRiskEvaluation, ticket paper.OrderTicket,
 	}
 	riskPct := decimal.Min(p.RiskPerTradePct, i.Intent.HypothesisMaxRiskPct)
 	budget := i.Account.Equity.Mul(riskPct).Div(decimal.NewFromInt(100))
+	if p.EntryCosts != nil {
+		budget = i.Account.Equity.Mul(riskPct).Shift(-2)
+	}
 	loss := executedPrice.Sub(ticket.StopLoss).Abs().Mul(ticket.Quantity).Add(fee)
 	if loss.GreaterThan(budget) {
 		return fmt.Errorf("paper fill loss including entry fee exceeds risk budget")

@@ -128,7 +128,7 @@ func (s *PaperRiskService) EvaluateStoredSignal(ctx context.Context, req Evaluat
 		}
 	}
 	policy := s.engine.PolicySnapshot()
-	policy.AllowedSymbols = slices.Clone(policy.AllowedSymbols)
+	policy = policy.Clone()
 	if err := risk.ValidatePolicy(policy); err != nil {
 		return EvaluatePaperSignalResult{}, err
 	}

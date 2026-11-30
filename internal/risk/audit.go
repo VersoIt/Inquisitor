@@ -58,6 +58,12 @@ func NewDecisionAuditRecord(input DecisionAuditInput) (DecisionAuditRecord, erro
 	intent := normalizeIntent(input.Intent)
 	decision := input.Decision
 	decision.Checks = append([]Check(nil), input.Decision.Checks...)
+	for i := range decision.Checks {
+		if decision.Checks[i].Sizing != nil {
+			sizing := *decision.Checks[i].Sizing
+			decision.Checks[i].Sizing = &sizing
+		}
+	}
 	decision.CreatedAt = decision.CreatedAt.UTC()
 
 	record := DecisionAuditRecord{
@@ -137,6 +143,19 @@ func ValidateDecisionAuditRecord(record DecisionAuditRecord) error {
 
 func validateApprovedDecisionIntentSnapshot(record DecisionAuditRecord) []string {
 	var problems []string
+	for _, check := range record.Decision.Checks {
+		if check.Sizing == nil {
+			continue
+		}
+		s := check.Sizing
+		expectedAdverse := s.MaxEntryPrice
+		if record.Side == SideShort {
+			expectedAdverse = s.MinEntryPrice
+		}
+		if !s.StopDistance.Equal(record.EntryPrice.Sub(record.Decision.StopLoss).Abs()) || !s.MaxEntryPrice.Equal(record.EntryPrice.Add(s.PriceImpactPerUnit)) || !s.MinEntryPrice.Equal(record.EntryPrice.Sub(s.PriceImpactPerUnit)) || !s.AdverseEntryPrice.Equal(expectedAdverse) {
+			problems = append(problems, "entry sizing evidence differs from intent prices")
+		}
+	}
 	if record.EntryPrice.LessThanOrEqual(decimal.Zero) {
 		problems = append(problems, "approved decision requires positive entry_price")
 	}

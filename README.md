@@ -60,6 +60,10 @@ exchange order. [Database account fencing](docs/paper-account-fence.md) now also
 protects managed run/ticket/fill boundaries from stale accounts and legacy bypass.
 Autonomous scheduling and global portfolio admission remain open.
 
+Configured PAPER risk now [reserves modeled entry costs during sizing](docs/paper-entry-cost-sizing.md)
+before rounding to whole lots. Audit evidence records the version and reserve;
+actual fill guards remain in force and historical decisions remain replayable.
+
 ## Current Scope
 
 This repository has progressed from the Phase 1 market-data foundation through research and paper-validation lifecycle slices, and has started the Phase 7 risk boundary:

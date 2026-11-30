@@ -28,7 +28,7 @@ This is diagnostic evidence, not a retuned candidate or new trading permission.
 | 4: Research/backtest | Hypothesis import, experiments, rule evaluation, cost-aware fixed-horizon backtests, OOS, reports | Full metrics/report inventory and execution-model acceptance beyond fixed horizons |
 | 5: Validation | Chronological walk-forward, regime analysis, candidate/rejection gates | Parameter-stability report and full approval lifecycle alignment |
 | 6: Strategies/selector | Trade-signal boundary, strategies/selector, durable signal audit, reviewed PAPER binding CLI, linked risk/tickets, DB-backed market/flat-account sources and bounded trend operator with frozen inputs/recovery receipts | Autonomous worker, other operator strategy profiles, exact research-to-code/config provenance and universal admission wiring |
-| 7: Risk/Kill Switch | Decimal sizing, trade limits, market filters, persistent decisions and manual Kill Switch | Reserve modeled entry costs during sizing; audit all automatic Kill Switch triggers and recovery paths against specification |
+| 7: Risk/Kill Switch | Decimal sizing, versioned PAPER entry-cost reserve with audit evidence, trade limits, market filters, persistent decisions and manual Kill Switch | Audit all automatic Kill Switch triggers and recovery paths; complete execution-model acceptance against specification |
 | 8: Paper | Order/fill/position/equity journals, costs, settlement, bounded execution cycle, signal-backed guards/reports, source inspection CLIs, sourced trend operator and database account/revision fencing for managed run/ticket/fill admission | Unified worker orchestration, admission for unmanaged paths, marked open-account context, global portfolio reservations and sustained paper acceptance |
 | 9: Live micro | Explicit startup gates, submission journals, Bybit private adapters, reconciliation, operator commands | Complete live lifecycle including partial fills/exits/balance synchronization and acceptance after paper validation |
 | 10: Edge/meta | Selector accepts an explicit disabled/decayed flag | Rolling performance checks, baseline comparisons, persisted actions, automatic disabling and performance-aware selection |
@@ -342,3 +342,18 @@ costed lifecycle recovery and pre-fencing completed-receipt compatibility. This
 is not global capital reservation, marked portfolio accounting, ticket cancellation
 or atomic fencing of every Kill Switch transition. Pre-fencing partial inputs
 need reconciliation. See `docs/paper-account-fence.md` for the exact scope.
+
+## Paper Entry Cost Reserve
+
+Configured PAPER policies now use `entry-cost-reserve-v1`: budget covers reference
+stop distance plus policy-capped entry spread/slippage and the worst configured
+entry fee before exact whole-lot rounding. Typed sizing evidence is persisted
+inside existing risk checks and validated during paper replay. Min-notional and
+exposure checks use conservative price envelopes. Old nil-model policies retain
+their original replay semantics; changed policy cannot refresh an old entry permit.
+
+The DB-backed managed lifecycle now fills the normal fine-step quantity without
+the earlier coarse-lot headroom fixture. LONG/SHORT cost-corner, exact-boundary,
+tiny-value, invariance, ownership and corruption tests cover the new model. Exit
+costs, gaps, price drift, actual unmodeled fees, global allocation and sustained
+paper acceptance remain separate work. See `docs/paper-entry-cost-sizing.md`.

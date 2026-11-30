@@ -9,6 +9,9 @@ import (
 
 func ValidatePolicy(policy Policy) error {
 	var problems []string
+	if err := validateEntryCostPolicy(policy); err != nil {
+		problems = append(problems, err.Error())
+	}
 	if !KnownMode(policy.AllowedMode) {
 		problems = append(problems, "allowed_mode must be PAPER or LIVE")
 	}
@@ -92,7 +95,23 @@ func ValidateDecision(decision Decision) error {
 		problems = append(problems, "checks must not be empty")
 	}
 	failed := 0
+	sizingChecks := 0
 	for index, check := range decision.Checks {
+		if check.Name == "entry_costs_reserved" && check.Passed && check.Sizing == nil {
+			problems = append(problems, "entry cost check requires sizing evidence")
+		}
+		if check.Sizing != nil {
+			sizingChecks++
+			if check.Name != "entry_costs_reserved" || !check.Passed {
+				problems = append(problems, "sizing evidence requires the successful entry cost check")
+			}
+			if err := validateEntryCostSizing(*check.Sizing); err != nil {
+				problems = append(problems, err.Error())
+			}
+			if decision.Approved && (!decision.FinalQuantity.Equal(check.Sizing.Quantity) || !decision.MaxLoss.Equal(check.Sizing.Quantity.Mul(check.Sizing.StopDistance))) {
+				problems = append(problems, "approved decision differs from sizing evidence")
+			}
+		}
 		if strings.TrimSpace(check.Name) == "" {
 			problems = append(problems, "checks["+decimal.NewFromInt(int64(index)).String()+"].name is required")
 		}
@@ -102,6 +121,9 @@ func ValidateDecision(decision Decision) error {
 				problems = append(problems, "failed checks require reason")
 			}
 		}
+	}
+	if sizingChecks > 1 {
+		problems = append(problems, "duplicate entry cost sizing evidence")
 	}
 	if decision.Approved {
 		if failed > 0 {

@@ -9,6 +9,7 @@ import (
 	apppaper "github.com/VersoIt/Inquisitor/internal/app/paper"
 	appstrategy "github.com/VersoIt/Inquisitor/internal/app/strategy"
 	"github.com/VersoIt/Inquisitor/internal/paper"
+	"github.com/VersoIt/Inquisitor/internal/risk"
 	"github.com/VersoIt/Inquisitor/internal/strategy"
 	"github.com/shopspring/decimal"
 )
@@ -196,5 +197,35 @@ func TestPaperEntryServicesDependenciesAndCancellation(t *testing.T) {
 	}
 	if _, err := submissionService(t, h, &signalTickets{}).Submit(ctx, h.req); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
+	}
+}
+
+func TestPaperEntryGuardOwnsCostPolicyAndRejectsAChangedReserve(t *testing.T) {
+	h := newPaperRiskHarness(t)
+	h.f.Policy.EntryCosts = &risk.EntryCostPolicy{Version: risk.EntryCostReserveV1, FeeBPS: decimal.NewFromInt(5)}
+	e := h.f.Evaluation(t)
+	h.journal.stored = e
+	a, err := appstrategy.NewApprovalService(h.approvals, h.clock, h.f.Approval.Policy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := a.Resolve(context.Background(), h.req.ApprovalID, strategy.MarketContext{Now: h.clock.Now(), Mode: risk.ModePaper, Regime: e.Context.Regime})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ticket, err := strategy.NewPaperSignalTicket(e, snapshot, h.clock.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := e.Context.Policy.Clone()
+	guard := appstrategy.NewPaperEntryAuthorization(a, h.journal, h.clock, p, true)
+	p.EntryCosts.FeeBPS = decimal.NewFromInt(99)
+	req := apppaper.RecordOrderFillRequest{FilledAt: h.clock.Now(), ExecutedPrice: ticket.EntryPrice, SpreadBPS: decimal.NewFromInt(2), SlippageBPS: decimal.NewFromInt(3)}
+	if err := guard.AuthorizePaperEntry(context.Background(), ticket, req); err != nil {
+		t.Fatal("guard aliased caller policy", err)
+	}
+	changed := appstrategy.NewPaperEntryAuthorization(a, h.journal, h.clock, p, true)
+	if err := changed.AuthorizePaperEntry(context.Background(), ticket, req); err == nil {
+		t.Fatal("changed fee reserve accepted")
 	}
 }

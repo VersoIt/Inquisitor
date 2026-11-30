@@ -32,6 +32,9 @@ The explicit `paper-trend-runner-v1` profile registers only TrendStrategy.
 The checksum binds profile version, feature-source policy, research/risk policies,
 trend parameters, trading-enabled and short permissions, without DSN/secrets.
 It is not proof of equivalence to a particular backtest or strategy code build.
+Configured PAPER policy now includes versioned entry-cost sizing, which changes
+its fingerprint and refuses automatic reuse of an old-policy run. See
+[entry cost sizing](paper-entry-cost-sizing.md) for the formula and replay limits.
 Metadata age defaults to 24h (maximum 24h); operation timeout defaults to 15s.
 
 ## Durable Input And Recovery

@@ -38,6 +38,17 @@ type Policy struct {
 	MaxCorrelatedExposurePct decimal.Decimal
 	MaxDataAge               time.Duration
 	AllowedSymbols           []string
+	EntryCosts               *EntryCostPolicy `json:",omitempty"`
+}
+
+// Clone protects nested policy data owned by engines and admission services.
+func (p Policy) Clone() Policy {
+	p.AllowedSymbols = append([]string(nil), p.AllowedSymbols...)
+	if p.EntryCosts != nil {
+		costs := *p.EntryCosts
+		p.EntryCosts = &costs
+	}
+	return p
 }
 
 type TradeIntent struct {
@@ -107,9 +118,10 @@ type EvaluationInput struct {
 }
 
 type Check struct {
-	Name   string `json:"name"`
-	Passed bool   `json:"passed"`
-	Reason string `json:"reason,omitempty"`
+	Name   string           `json:"name"`
+	Passed bool             `json:"passed"`
+	Reason string           `json:"reason,omitempty"`
+	Sizing *EntryCostSizing `json:"sizing,omitempty"`
 }
 
 type Decision struct {

@@ -3,7 +3,6 @@ package strategy
 import (
 	"context"
 	"fmt"
-	"slices"
 	"time"
 
 	apppaper "github.com/VersoIt/Inquisitor/internal/app/paper"
@@ -22,7 +21,7 @@ type PaperEntryAuthorization struct {
 }
 
 func NewPaperEntryAuthorization(approvals *ApprovalService, journal strategy.PaperRiskRepository, value clock.Clock, policy risk.Policy, tradingEnabled bool) *PaperEntryAuthorization {
-	policy.AllowedSymbols = slices.Clone(policy.AllowedSymbols)
+	policy = policy.Clone()
 	return &PaperEntryAuthorization{approvals: approvals, journal: journal, clock: value, policy: policy, tradingEnabled: tradingEnabled}
 }
 

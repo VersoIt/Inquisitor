@@ -48,10 +48,7 @@ func newFenceFixture(t *testing.T) *fenceFixture {
 		t.Fatal(err)
 	}
 	q, _, facts := testutil.PaperMarket()
-	// A coarse synthetic lot step leaves room for modeled entry costs inside
-	// the original stop-risk budget; this is not production calibration.
-	facts.Instrument.QtyStep = decimal.RequireFromString("0.1")
-	facts.Instrument.MinOrderQty = facts.Instrument.QtyStep
+	// Keep the normal fine step: sizing itself must now leave cost headroom.
 	testutil.StorePaperMarket(t, db, facts)
 	a := testutil.PaperApproval(t)
 	testutil.StorePaperApproval(t, db, a)
@@ -473,6 +470,10 @@ func TestManagedPaperLifecycleRemainsRecoverableAfterRevocation(t *testing.T) {
 	}
 	if f.revision(t) != before+1 {
 		t.Fatal("unexpected ticket revision")
+	}
+	e, err := postgres.NewPaperSignalRiskRepository(f.db).LoadPaperRiskEvaluation(ctx, run.Receipt.SignalID)
+	if err != nil || e.Context.Policy.EntryCosts == nil || !e.Audit.Decision.FinalQuantity.Equal(decimal.RequireFromString("0.598")) {
+		t.Fatalf("cost-aware fine-step sizing was not persisted %+v %v", e, err)
 	}
 	riskPolicy, err := f.cfg.TradeRiskPolicy()
 	if err != nil {

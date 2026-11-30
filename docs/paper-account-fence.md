@@ -77,9 +77,9 @@ unfinished/changed-account fills and concurrent identical fill retries. A manage
 costed fill/open/close/equity lifecycle verifies revocation does not block exits,
 exact retries do not duplicate accounting, and all five journal stages advance
 revision once. Migration tests preserve a pre-030 completed receipt/hash.
-The successful costed fixture uses a coarse lot step to leave execution-cost
-headroom. General entry sizing that reserves those costs remains open; the
-existing fill guard can still correctly reject an admitted ticket without room.
+The costed lifecycle now uses the normal fine lot step and the versioned
+[entry cost reserve](paper-entry-cost-sizing.md), without a coarse-lot workaround.
+Actual fill guards still reject any remaining cost/price budget violation.
 
 Unmanaged validations retain legacy behavior. This fence is validation-local, not
 a global/correlated portfolio reservation or a marked open-account calculation.

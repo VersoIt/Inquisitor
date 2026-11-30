@@ -63,6 +63,39 @@ func TestTradeRiskPolicyRejectsInvalidConfig(t *testing.T) {
 	}
 }
 
+func TestPaperRiskReservesConfiguredWorstEntryFeeWithoutEnablingLiveModel(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		maker, taker int
+		want         string
+	}{{"taker", 2, 5, "5"}, {"maker higher", 7, 3, "7"}, {"zero", 0, 0, "0"}} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := validConfig()
+			c.Fees.MakerBps = tc.maker
+			c.Fees.TakerBps = tc.taker
+			p, err := c.TradeRiskPolicy()
+			if err != nil || p.EntryCosts == nil {
+				t.Fatal("PAPER reserve missing", err)
+			}
+			if p.EntryCosts.Version != risk.EntryCostReserveV1 {
+				t.Fatal("unversioned cost reserve")
+			}
+			assertDecimalEqual(t, "worst entry fee", p.EntryCosts.FeeBPS, tc.want)
+		})
+	}
+	c := validConfig()
+	c.Trading.Mode = "live"
+	c.Trading.Enabled = true
+	c.Trading.AllowLive = true
+	p, err := c.TradeRiskPolicy()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.EntryCosts != nil {
+		t.Fatal("PAPER model silently enabled for LIVE")
+	}
+}
+
 func assertDecimalEqual(t *testing.T, name string, got decimal.Decimal, want string) {
 	t.Helper()
 	expected := decimal.RequireFromString(want)

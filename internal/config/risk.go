@@ -69,6 +69,10 @@ func (c Config) TradeRiskPolicy() (domainrisk.Policy, error) {
 		MaxDataAge:               time.Duration(c.MarketData.MaxDataStalenessMs) * time.Millisecond,
 		AllowedSymbols:           allowedSymbols,
 	}
+	if policy.AllowedMode == domainrisk.ModePaper {
+		policy.EntryCosts = &domainrisk.EntryCostPolicy{Version: domainrisk.EntryCostReserveV1,
+			FeeBPS: decimal.NewFromInt(int64(max(c.Fees.MakerBps, c.Fees.TakerBps)))}
+	}
 	if err := domainrisk.ValidatePolicy(policy); err != nil {
 		return domainrisk.Policy{}, fmt.Errorf("build trade risk policy: %w", err)
 	}
