@@ -4,6 +4,21 @@ Scope: the full original Master Technical Specification v2.0, including phases 1
 This is a code inventory, not a claim that all phase acceptance checks have passed.
 Passing unit tests does not establish deployment readiness or strategy profitability.
 
+## Audited Baseline
+
+The [2026-11-30 specification audit](spec-audit-2026-11-30.md), against code
+`3a12f9e`, reviews all 128 implementation/acceptance entries of the original
+12-phase roadmap: **72 complete (56.25%), 42 partial, 14 missing**. Partial entries
+are not counted as complete. This is checklist closure, not time remaining or a
+deployment/profitability percentage. It supersedes unmeasured conversational
+40%/60%-remaining estimates. The linked CSV preserves every source line and gap.
+
+The audit also identifies research-semantic gaps not implied by older inventory
+wording below: currency expectancy is compared to an R-named threshold; regime
+coverage is labeled analysis without per-regime performance; fixed folds lack
+train-window parameter selection/stability; entry-time splits do not purge
+positions crossing the boundary. These remain open despite green current tests.
+
 Delivery priority: finish the original specification in verified vertical slices,
 without confusing completed infrastructure with a profitable strategy. Admission
 to paper/live remains subject to the original research and safety gates.

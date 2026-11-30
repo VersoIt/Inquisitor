@@ -1,0 +1,129 @@
+phase,kind,source_line,requirement,score,evidence,gap
+1,I,2166,project structure,1,P1,
+1,I,2167,Docker Compose,1,P1,
+1,I,2168,PostgreSQL,1,P1,
+1,I,2169,config loader,1,P1,
+1,I,2170,structured logger,1,P1,
+1,I,2171,migrations for instruments/candles,1,P1,
+1,I,2172,Bybit REST client wrapper,1,P1,
+1,I,2173,instruments info loader,1,P1,
+1,I,2174,candle backfill,1,P1,
+1,I,2175,candle validation,1,P1,
+1,I,2176,candle repository,1,P1,
+1,I,2177,gap detection,1,P1,
+1,I,2178,README,1,P1,
+1,A,2188,BTCUSDT/ETHUSDT candles can be backfilled,1,P1,
+1,A,2189,data stored without duplicates,1,P1,
+1,A,2190,invalid candles rejected,1,P1,
+1,A,2191,gaps detected,1,P1,
+1,A,2192,tests pass,1,P1,
+2,I,2197,WebSocket public client,1,P2,
+2,I,2198,kline stream,1,P2,
+2,I,2199,ticker stream,1,P2,
+2,I,2200,orderbook stream,1,P2,
+2,I,2201,trades stream,1,P2,
+2,I,2202,reconnect logic,1,P2,
+2,I,2203,stale data detector,1,P2,
+2,I,2204,spread calculation,1,P2,
+2,I,2205,data quality events,1,P2,
+2,A,2208,realtime data stored/processed,0.5,P2,Collector components tested; sustained composed live-market acceptance not evidenced
+2,A,2209,stale data detected,1,P2,
+2,A,2210,orderbook valid,1,P2,
+2,A,2211,reconnect works,0.5,P2,Mock disconnect/resync/heartbeat tests; sustained live recovery not evidenced
+3,I,2216,indicators,1,P3,
+3,I,2217,features,0.5,P3,Derivative features and funding/OI persistence absent
+3,I,2218,regime detector,1,P3,
+3,I,2219,confidence score,1,P3,
+3,I,2220,regime storage,1,P3,
+3,I,2221,NO_TRADE fallback,1,P3,
+3,A,2224,features calculated,0.5,P3,Core families implemented; complete section 11 feature set not present
+3,A,2225,regimes stored,1,P3,
+3,A,2226,low confidence -> NO_TRADE,1,P3,
+3,A,2227,bad data -> NO_TRADE,1,P3,
+4,I,2232,hypothesis YAML import,1,P4,
+4,I,2233,hypothesis validation,1,P4,
+4,I,2234,research experiments,0.5,P4,Run/result journals exist; complete experiment code/data/config provenance missing
+4,I,2235,backtest engine,0.5,P4,Generic fixed-horizon engine and separate trend experiment; no universal production-equivalent risk/exit replay
+4,I,2236,fee model,1,P4,
+4,I,2237,slippage model,1,P4,
+4,I,2238,metrics,0.5,P4,Required Sharpe/Sortino/Calmar/R and other metrics absent
+4,I,2239,reports,0.5,P4,JSON/Markdown exist; full section 31 contents not present
+4,I,2240,in-sample/out-of-sample split,0.5,P4,Trades partitioned by entry time; no purge of positions crossing the split boundary
+4,A,2243,hypothesis can be tested,0.5,P4,Supported rule subset; general stop/target/trailing and Risk Engine path not complete
+4,A,2244,report generated,0.5,P4,Generated reports do not contain the full specified metric set
+4,A,2245,bad strategies rejected,0.5,P4,Basic loss/PF gates reject weak runs; complete R/regime/stability/outlier validation missing
+4,A,2246,costs included,1,P4,
+4,A,2247,no lookahead bias,0.5,P4,Causal feature/entry checks exist; crossing trade outcomes can enter train metrics after the split
+5,I,2252,walk-forward validation,0.5,P5,Fixed chronological folds; no train-only parameter selection followed by unseen test windows
+5,I,2253,regime-specific metrics,0.5,P5,Coverage and regime gating exist; no complete per-regime performance breakdown
+5,I,2254,parameter stability report,0,P5,No implementation found
+5,I,2255,approval decision engine,0.5,P5,Current gates exist; R-unit and regime-evidence mismatch plus missing stability/outlier/provenance checks
+5,A,2258,strategy cannot be approved without validation,0.5,P5,Paper evidence is required but does not prove complete specified validation or exact strategy/config equivalence
+5,A,2259,weak out-of-sample rejected,1,P5,
+5,A,2260,unstable walk-forward rejected,0.5,P5,Failing fixed folds rejected; full trained walk-forward/parameter instability not checked
+6,I,2265,Strategy interface,1,P6,
+6,I,2266,NoTradeStrategy,1,P6,
+6,I,2267,TrendStrategy MVP,1,P6,
+6,I,2268,MeanReversionStrategy MVP,1,P6,
+6,I,2269,BreakoutStrategy MVP,1,P6,
+6,I,2270,StrategySelector,1,P6,
+6,A,2273,strategies only generate signals,1,P6,
+6,A,2274,no orders from strategies,1,P6,
+6,A,2275,all signals logged,0.5,P6,Durable generation wrapper exists; universal runtime admission/journaling across all entry paths not enforced
+7,I,2280,trade risk engine,1,P7,
+7,I,2281,position sizing,1,P7,
+7,I,2282,daily loss limit,1,P7,
+7,I,2283,weekly loss limit,1,P7,
+7,I,2284,drawdown limit,1,P7,
+7,I,2285,spread filter,1,P7,
+7,I,2286,stale data filter,1,P7,
+7,I,2287,stop loss validation,1,P7,
+7,I,2288,kill switch,0.5,P7,Persistent manual stop and selected automatic guards; complete section 25 trigger wiring missing
+7,A,2291,no stop = reject,1,P7,
+7,A,2292,stale data = reject,1,P7,
+7,A,2293,risk exceeded = reject,0.5,P7,Engine checks supplied facts; universal current open/global account sourcing and reservations absent
+7,A,2294,kill switch blocks trading,1,P7,
+8,I,2299,paper execution engine,0.5,P8,Bounded execution and sourced signal operators; no unified autonomous signal-to-settlement worker
+8,I,2300,simulated orders,1,P8,
+8,I,2301,simulated fills,1,P8,
+8,I,2302,simulated fees/slippage,1,P8,
+8,I,2303,paper positions,1,P8,
+8,I,2304,equity snapshots,0.5,P8,Realized equity journal and flat account source; no marked open-position account
+8,I,2305,paper reports,0.5,P8,Performance/equity reports exist; complete paper acceptance/execution-quality report missing
+8,A,2308,runs on live data without real money,0.5,P8,DB quote-based bounded path; 30-day autonomous live-data acceptance not evidenced
+8,A,2309,all decisions logged,0.5,P8,Audited bounded paths; full autonomous and unmanaged-path coverage not established
+8,A,2310,PnL calculated,1,P8,
+8,A,2311,risk active,0.5,P8,Managed validation fences and fill authorization; no global reservation/universal admission
+9,I,2316,live execution,0.5,P9,Guarded bounded entry path; full fill/exit/account lifecycle not implemented
+9,I,2317,order placement,1,P9,
+9,I,2318,order status sync,1,P9,
+9,I,2319,partial fills,0.5,P9,Cumulative status quantities observed; per-fill execution/accounting lifecycle incomplete
+9,I,2320,balance sync,0.5,P9,Exchange account snapshots; no complete continuous wallet/fill accounting
+9,I,2321,position reconciliation,0.5,P9,Submission reconciliation and drift guard; full exit/external-change lifecycle incomplete
+9,I,2322,duplicate order protection,1,P9,
+9,I,2323,emergency stop,0.5,P9,Stop-new-entry guards; full automatic trigger and emergency-exit wiring missing
+9,A,2326,live requires explicit confirmation,1,P9,
+9,A,2327,minimum size only,0.5,P9,Micro capital/leverage caps exist; general risk-sized order is not necessarily exchange minimum
+9,A,2328,no withdrawal permission,0.5,P9,Configuration denial/operator confirmation; independent exchange key-permission attestation not found
+9,A,2329,kill switch tested,1,P9,
+10,I,2334,rolling performance monitoring,0,P10,No rolling edge monitoring implementation found
+10,I,2335,edge decay checks,0,P10,No computed/persisted edge decay checks found
+10,I,2336,strategy disable/reduce actions,0,P10,No automatic persisted performance-driven action lifecycle found
+10,I,2337,simple meta-strategy selector,0.5,P10,Regime selector consumes caller disabled/decayed flags; no distinct performance/action-backed meta layer
+10,A,2340,decayed strategy disabled,0.5,P10,Provided EdgeDecayed flag blocks selection; detector/action source absent
+10,A,2341,recent performance compared to baseline,0,P10,No rolling paper/live baseline comparison found
+10,A,2342,meta-selector logs reasons,0.5,P10,Selector NO_TRADE reasons can be journaled; no persisted computed meta decisions
+11,I,2347,total exposure,0.5,P11,Supplied exposure limit checked; no marked aggregate across active validations/strategies
+11,I,2348,correlated exposure,0.5,P11,Supplied correlated exposure checked; no actual BTC/ETH aggregation source
+11,I,2349,strategy exposure,0,P11,No strategy exposure calculation found
+11,I,2350,portfolio risk limits,0.5,P11,Trade engine supplied-snapshot caps; no global open-risk/reservation engine
+11,I,2351,allocation constraints,0,P11,No portfolio allocator/reservation implementation found
+11,A,2354,BTC + ETH correlated exposure controlled,0.5,P11,Unit limit on supplied correlated exposure; no integrated correlated positions source
+11,A,2355,total open risk limited,0,P11,No aggregate stop-risk sum/reservation enforcement found
+12,I,2360,read-only dashboard API,0,P12,No HTTP API implementation found
+12,I,2361,hypothesis list,0,P12,Repository/CLI is not the required API endpoint
+12,I,2362,reports,0,P12,Report artifacts are not the required API endpoint
+12,I,2363,paper/live status,0,P12,Operator CLI is not the required API endpoint
+12,I,2364,risk events,0,P12,Repository/CLI is not the required API endpoint
+12,I,2365,edge decay status,0,P12,No edge status API or computed source
+12,A,2368,UI can be built without touching core logic,0.5,P12,Application/repository boundaries exist; HTTP API and full read models absent
