@@ -42,6 +42,14 @@ flags remain readable but cannot authorize current PAPER entry on their own.
 This is not trained walk-forward, independent per-fold replay or parameter stability;
 the historical audit snapshot and its 72/128 count remain unchanged.
 
+The [entry-regime performance slice](research-regime-performance.md) replaces the
+coverage-only analysis flag in new fixed-horizon runs with captured entry labels
+and reconciled per-regime monetary outcomes. Reports expose counts, costs, win rate,
+profit factor and quote expectancy; enabled fold gates use only eligible attributed
+trades. Legacy flags do not authorize current PAPER entry. Per-regime R/drawdown,
+sample sufficiency and profitable edge remain open, so the historical baseline is
+not reclassified as a complete phase-5 acceptance.
+
 Delivery priority: finish the original specification in verified vertical slices,
 without confusing completed infrastructure with a profitable strategy. Admission
 to paper/live remains subject to the original research and safety gates.
@@ -64,7 +72,7 @@ This is diagnostic evidence, not a retuned candidate or new trading permission.
 | 2: Realtime | Public streams, persistence, book reconstruction, reconnects, stale-data checks | Sustained operation and fault/recovery acceptance |
 | 3: Features/regime | Price/trend/volatility/volume/microstructure/quality features, regime detection and storage | Full feature inventory against specification, derivative inputs, operational acceptance |
 | 4: Research/backtest | Hypothesis import, experiments, rule evaluation, cost-aware fixed-horizon backtests, OOS, reports | Full metrics/report inventory and execution-model acceptance beyond fixed horizons |
-| 5: Validation | Chronological walk-forward, regime analysis, candidate/rejection gates | Parameter-stability report and full approval lifecycle alignment |
+| 5: Validation | Purged fixed chronological folds, entry-regime monetary breakdown, versioned candidate/rejection gates | Trained walk-forward, parameter stability, per-regime R/drawdown and edge/sample-sufficiency acceptance, full approval lifecycle alignment |
 | 6: Strategies/selector | Trade-signal boundary, strategies/selector, durable signal audit, reviewed PAPER binding CLI, linked risk/tickets, DB-backed market/flat-account sources and bounded trend operator with frozen inputs/recovery receipts | Autonomous worker, other operator strategy profiles, exact research-to-code/config provenance and universal admission wiring |
 | 7: Risk/Kill Switch | Decimal sizing, versioned PAPER entry-cost reserve with audit evidence, trade limits, market filters, persistent decisions and manual Kill Switch | Audit all automatic Kill Switch triggers and recovery paths; complete execution-model acceptance against specification |
 | 8: Paper | Order/fill/position/equity journals, immutable unfilled-ticket cancellation with fill/cancel fence, costs, settlement, bounded execution cycle, signal-backed guards/reports, source inspection CLIs, sourced trend operator and database account/revision fencing for managed run/ticket/fill admission | Unified worker orchestration, admission for unmanaged paths, marked open-account context, global portfolio reservations and sustained paper acceptance |

@@ -15,8 +15,8 @@ import (
 	"github.com/VersoIt/Inquisitor/internal/testutil"
 )
 
-func TestCurrentPaperApprovalRequiresCoherentTemporalEvidence(t *testing.T) {
-	for _, scenario := range []string{"verified", "legacy flags only", "wrong split PnL", "wrong fees", "unknown partition version"} {
+func TestCurrentPaperApprovalRequiresCoherentTemporalAndRegimeEvidence(t *testing.T) {
+	for _, scenario := range []string{"verified", "legacy flags only", "wrong split PnL", "wrong fees", "unknown partition version", "legacy regime coverage", "wrong regime PnL", "wrong regime fees", "unknown regime version", "missing regime groups"} {
 		t.Run(scenario, func(t *testing.T) {
 			ctx := context.Background()
 			db, _ := testutil.IsolatedPostgres(t)
@@ -43,6 +43,23 @@ func TestCurrentPaperApprovalRequiresCoherentTemporalEvidence(t *testing.T) {
 				if _, err := db.ExecContext(ctx, `UPDATE research_results SET metrics_json=jsonb_set(metrics_json,'{temporal_partition_version}','"unknown"') WHERE run_id=$1`, f.Grant.RunID); err != nil {
 					t.Fatal(err)
 				}
+			case "legacy regime coverage":
+				if _, err := db.ExecContext(ctx, `UPDATE research_results SET metrics_json=metrics_json-'regime_performance' WHERE run_id=$1`, f.Grant.RunID); err != nil {
+					t.Fatal(err)
+				}
+			case "wrong regime PnL", "wrong regime fees", "unknown regime version", "missing regime groups":
+				path, value := "{regime_performance,groups,0,net_pnl}", `"999"`
+				switch scenario {
+				case "wrong regime fees":
+					path = "{regime_performance,groups,0,total_fees}"
+				case "unknown regime version":
+					path, value = "{regime_performance,version}", `"unknown"`
+				case "missing regime groups":
+					path, value = "{regime_performance,groups}", `[]`
+				}
+				if _, err := db.ExecContext(ctx, `UPDATE research_results SET metrics_json=jsonb_set(metrics_json,$2::text[],$3::jsonb) WHERE run_id=$1`, f.Grant.RunID, path, value); err != nil {
+					t.Fatal(err)
+				}
 			}
 			var original string
 			if err := db.QueryRowContext(ctx, "SELECT metrics_json::text FROM research_results WHERE run_id=$1", f.Grant.RunID).Scan(&original); err != nil {
@@ -62,11 +79,14 @@ func TestCurrentPaperApprovalRequiresCoherentTemporalEvidence(t *testing.T) {
 			if scenario == "legacy flags only" && !strings.Contains(err.Error(), "gate_temporal_partition_unverified") {
 				t.Fatal("legacy result was blocked for the wrong reason", err)
 			}
+			if scenario == "legacy regime coverage" && !strings.Contains(err.Error(), "gate_regime_analysis_missing") {
+				t.Fatal("legacy coverage was blocked for the wrong reason", err)
+			}
 			_, _, err = s.GrantPaper(ctx, appstrategy.GrantPaperRequest{ApprovalID: "new-temporal-review", ValidationID: f.Grant.ValidationID, StrategyName: f.Grant.StrategyName, Symbol: f.Grant.Symbol, Interval: f.Grant.Interval, ReviewedBy: "operator", Reason: "review partition evidence"})
 			if (err == nil) != valid {
 				t.Fatal("new grant did not enforce temporal evidence", err)
 			}
-			if scenario == "legacy flags only" {
+			if scenario == "legacy flags only" || scenario == "legacy regime coverage" {
 				if _, err := repo.LoadPaperAuthorization(ctx, f.Grant.ApprovalID); err != nil {
 					t.Fatal("historical source unreadable", err)
 				}

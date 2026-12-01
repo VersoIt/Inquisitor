@@ -7,6 +7,7 @@ import (
 	"github.com/VersoIt/Inquisitor/internal/backtest"
 	"github.com/VersoIt/Inquisitor/internal/hypothesis"
 	"github.com/VersoIt/Inquisitor/internal/paper"
+	"github.com/VersoIt/Inquisitor/internal/regime"
 	"github.com/VersoIt/Inquisitor/internal/research"
 	"github.com/VersoIt/Inquisitor/internal/strategy"
 	"github.com/shopspring/decimal"
@@ -59,6 +60,8 @@ func PaperApproval(t testing.TB) ApprovalFixture {
 	result.Metrics.OutOfSampleFees = "0.5"
 	result.Metrics.WalkForwardNetPnL = "10"
 	result.Metrics.WalkForwardFees = "1"
+	// Explicit synthetic fixture, not a reconstruction of historical attribution.
+	result.Metrics.RegimePerformance = &research.RegimePerformance{Version: research.RegimePerformanceVersion, Groups: []research.RegimeResult{{Regime: regime.RegimeTrendUp, Trades: 100, Wins: 60, Losses: 40, GrossProfit: "20", GrossLoss: "10", NetPnL: "10", TotalFees: "1"}}}
 	run, err = research.FinalizeRun(run, result)
 	if err != nil {
 		t.Fatal(err)

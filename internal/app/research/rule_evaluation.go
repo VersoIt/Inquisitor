@@ -379,7 +379,6 @@ func (s *Service) recordRuleEvaluationResult(ctx context.Context, run domainrese
 			SignalFailures:            summary.SignalFailures,
 			SignalSkips:               summary.SignalSkips,
 			FeatureEvaluationFailures: summary.FeatureEvaluationFailures,
-			RegimeAnalysisIncluded:    coverage.Missing == 0,
 		},
 		Reasons:    reasons,
 		RecordedAt: s.clock.Now(),

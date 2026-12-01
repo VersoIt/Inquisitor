@@ -56,6 +56,14 @@ func TestServiceGenerateRuleTradesReadsFinalizedRunWithoutMutatingResult(t *test
 	if got.Skipped.RegimeBlocked != 0 || assembler.calls != 3 {
 		t.Fatalf("skipped/feature calls mismatch: skipped=%#v calls=%d", got.Skipped, assembler.calls)
 	}
+	if len(got.RegimeTrades) != len(got.Trades) {
+		t.Fatal("entry attribution did not cover generated ledger")
+	}
+	for i, sample := range got.RegimeTrades {
+		if sample.EntryRegime != domainregime.RegimeTrendUp || !sample.Trade.Entry.Time.Equal(got.Trades[i].Entry.Time) || !sample.Trade.NetPnL.Equal(got.Trades[i].NetPnL) {
+			t.Fatal("entry attribution disagrees with generated trade")
+		}
+	}
 	if len(candles.queries) != 1 || candles.queries[0].Symbol != "BTCUSDT" || candles.queries[0].Interval != "1" {
 		t.Fatalf("candle query mismatch: %#v", candles.queries)
 	}

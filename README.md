@@ -78,6 +78,10 @@ Fixed-horizon research now [purges cross-boundary outcomes from train and fold s
 with separately reconciled PnL/fees and versioned admission evidence. Legacy OOS
 flags alone cannot authorize current PAPER entry; trained walk-forward remains open.
 
+Fixed-horizon results now [attribute outcomes to each entry's market regime](docs/research-regime-performance.md),
+with reconciled trade counts, PnL/fees and descriptive performance statistics.
+Coverage alone no longer passes regime analysis; profitable regime edge is not implied.
+
 ## Current Scope
 
 This repository has progressed from the Phase 1 market-data foundation through research and paper-validation lifecycle slices, and has started the Phase 7 risk boundary:

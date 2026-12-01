@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/VersoIt/Inquisitor/internal/backtest"
+	"github.com/VersoIt/Inquisitor/internal/regime"
 	"github.com/shopspring/decimal"
 
 	"github.com/VersoIt/Inquisitor/internal/research"
@@ -68,6 +69,10 @@ func TestEvaluateMetricsGatesTableDriven(t *testing.T) {
 				metrics.ProfitFactorDefined = false
 				metrics.GrossProfit = "4"
 				metrics.GrossLoss = "0"
+				metrics.NetPnL = "4"
+				metrics.InSampleNetPnL = "2"
+				metrics.OutOfSampleNetPnL = "2"
+				metrics.WalkForwardNetPnL = "4"
 			},
 			wantPassed:  true,
 			wantReasons: []string{"research_gates_passed"},
@@ -79,6 +84,10 @@ func TestEvaluateMetricsGatesTableDriven(t *testing.T) {
 				metrics.ProfitFactorDefined = false
 				metrics.GrossProfit = "0"
 				metrics.GrossLoss = "0"
+				metrics.NetPnL = "0"
+				metrics.InSampleNetPnL = "0"
+				metrics.OutOfSampleNetPnL = "0"
+				metrics.WalkForwardNetPnL = "0"
 			},
 			wantReasons: []string{"gate_profit_factor_undefined"},
 		},
@@ -138,6 +147,7 @@ func TestEvaluateMetricsGatesTableDriven(t *testing.T) {
 			if tt.mutate != nil {
 				tt.mutate(&metrics)
 			}
+			metrics = withSyntheticRegimePerformance(metrics)
 
 			got, err := research.EvaluateMetricsGates(metrics, policy)
 			if err != nil {
@@ -263,6 +273,7 @@ func TestDecideResultFromGatesTableDriven(t *testing.T) {
 			if tt.mutate != nil {
 				tt.mutate(&metrics)
 			}
+			metrics = withSyntheticRegimePerformance(metrics)
 			policy := policy
 			if tt.mutatePolicy != nil {
 				tt.mutatePolicy(&policy)
@@ -346,7 +357,7 @@ func gateResult(t *testing.T) research.Result {
 }
 
 func gateMetrics() research.Metrics {
-	return research.Metrics{
+	return withSyntheticRegimePerformance(research.Metrics{
 		Trades:                   3,
 		RegimeStates:             10,
 		ExpectedRegimeStates:     10,
@@ -375,7 +386,21 @@ func gateMetrics() research.Metrics {
 		WalkForwardPassedFolds:         3,
 		WalkForwardTrades:              3,
 		RegimeAnalysisIncluded:         true,
+	})
+}
+
+// Test-only monetary evidence for gate tests; production must attribute entries.
+func withSyntheticRegimePerformance(m research.Metrics) research.Metrics {
+	g := research.RegimeResult{Regime: regime.RegimeTrendUp, Trades: m.Trades, NetPnL: m.NetPnL, TotalFees: m.TotalFees, GrossProfit: m.GrossProfit, GrossLoss: m.GrossLoss}
+	if decimal.RequireFromString(g.GrossProfit).IsPositive() {
+		g.Wins = 1
 	}
+	if decimal.RequireFromString(g.GrossLoss).IsPositive() {
+		g.Losses = 1
+	}
+	g.Breakeven = g.Trades - g.Wins - g.Losses
+	m.RegimePerformance = &research.RegimePerformance{Version: research.RegimePerformanceVersion, Groups: []research.RegimeResult{g}}
+	return m
 }
 
 func clearTemporalSplit(m *research.Metrics) {

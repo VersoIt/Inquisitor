@@ -39,7 +39,7 @@ func TestServiceDryRunRecordsInconclusiveResultWhenRegimeCoverageIsComplete(t *t
 	if got.Coverage.Expected != 3 || got.Coverage.Observed != 3 || got.Coverage.Missing != 0 || got.Coverage.Percent != 100 {
 		t.Fatalf("coverage mismatch: %#v", got.Coverage)
 	}
-	if got.Result.Metrics.Trades != 0 || !got.Result.Metrics.RegimeAnalysisIncluded {
+	if got.Result.Metrics.Trades != 0 || got.Result.Metrics.RegimeAnalysisIncluded || got.Result.Metrics.RegimePerformance != nil {
 		t.Fatalf("metrics mismatch: %#v", got.Result.Metrics)
 	}
 	if recorder.run.Status != domainresearch.StatusCompleted || recorder.result.Outcome != domainresearch.OutcomeInconclusive {

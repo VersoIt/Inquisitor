@@ -33,6 +33,7 @@ type TradeGenerationResult struct {
 	Symbol             string
 	Interval           string
 	Trades             []domainbacktest.RoundTrip
+	RegimeTrades       []domainresearch.RegimeTrade
 	Coverage           RegimeCoverage
 	CoverageReasons    []string
 	CoverageSufficient bool
@@ -110,7 +111,11 @@ func (s *Service) GenerateRuleTrades(ctx context.Context, req TradeGenerationReq
 	if err != nil {
 		return TradeGenerationResult{}, err
 	}
-	result.Trades = trades
+	result.RegimeTrades = trades
+	result.Trades = make([]domainbacktest.RoundTrip, len(trades))
+	for i, sample := range trades {
+		result.Trades[i] = sample.Trade
+	}
 	result.Skipped = skipped
 	return result, nil
 }

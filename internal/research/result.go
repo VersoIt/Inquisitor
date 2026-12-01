@@ -20,6 +20,8 @@ const (
 )
 
 type Metrics struct {
+	RegimePerformance *RegimePerformance `json:"regime_performance,omitempty"`
+
 	Trades                         int     `json:"trades"`
 	RegimeStates                   int     `json:"regime_states"`
 	ExpectedRegimeStates           int     `json:"expected_regime_states"`
@@ -134,6 +136,7 @@ func NewResult(input ResultInput) (Result, error) {
 		Reasons:     canonicalStrings(input.Reasons, strings.TrimSpace),
 		RecordedAt:  input.RecordedAt.UTC(),
 	}
+	result.Metrics.RegimePerformance = cloneRegimePerformance(input.Metrics.RegimePerformance)
 	if err := ValidateResult(result); err != nil {
 		return Result{}, err
 	}
@@ -319,6 +322,7 @@ func validateMetrics(finalStatus Status, outcome Outcome, metrics Metrics) []str
 		problems = append(problems, "metrics split trade counts must balance")
 	}
 	problems = append(problems, validateTemporalMetrics(metrics)...)
+	problems = append(problems, validateRegimePerformance(metrics)...)
 	problems = append(problems, validateOptionalDecimalMetric("metrics.gross_profit", metrics.GrossProfit, true)...)
 	problems = append(problems, validateOptionalDecimalMetric("metrics.gross_loss", metrics.GrossLoss, true)...)
 	problems = append(problems, validateOptionalDecimalMetric("metrics.total_fees", metrics.TotalFees, true)...)
@@ -382,6 +386,17 @@ func validateMetrics(finalStatus Status, outcome Outcome, metrics Metrics) []str
 		}
 	}
 	return problems
+}
+
+func fixedPointMetricDecimal(field, raw string) (decimal.Decimal, error) {
+	if raw == "" || raw != strings.TrimSpace(raw) || len(raw) > 1024 || strings.ContainsAny(raw, "eE") {
+		return decimal.Zero, fmt.Errorf("%s requires a bounded fixed-point decimal", field)
+	}
+	d, err := decimal.NewFromString(raw)
+	if err != nil {
+		return decimal.Zero, fmt.Errorf("%s must be a decimal", field)
+	}
+	return d, nil
 }
 
 func validateOptionalDecimalMetric(field string, value string, nonNegative bool) []string {

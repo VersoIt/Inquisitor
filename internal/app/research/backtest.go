@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"sort"
 	"strings"
 	"time"
 
@@ -58,6 +59,8 @@ type BacktestSplit struct {
 }
 
 type BacktestWalkForward struct {
+	RegimePerformance []domainresearch.RegimePerformance `json:",omitempty"`
+
 	Included    bool
 	Passed      bool
 	Summary     domainbacktest.WalkForwardSummary
@@ -155,11 +158,17 @@ func (s *Service) BacktestRules(ctx context.Context, req BacktestRequest) (Backt
 	if err != nil {
 		return BacktestResult{}, err
 	}
-	walkForward, err := summarizeBacktestWalkForward(req.InitialEquity, trades, run, generation.Coverage, req.WalkForwardFolds, req.ResultGates)
+	walkForward, err := summarizeBacktestWalkForward(ctx, req.InitialEquity, generation, run, req.WalkForwardFolds, req.ResultGates)
 	if err != nil {
 		return BacktestResult{}, err
 	}
 	metrics := backtestMetrics(generation.Coverage, summary, split, walkForward, skipped)
+	performance, err := domainresearch.SummarizeRegimePerformance(ctx, generation.RegimeTrades)
+	if err != nil {
+		return BacktestResult{}, err
+	}
+	metrics.RegimePerformance = &performance
+	metrics.RegimeAnalysisIncluded = len(trades) > 0
 	gates, err := domainresearch.EvaluateMetricsGates(metrics, req.ResultGates)
 	if err != nil {
 		return BacktestResult{}, err
@@ -170,6 +179,7 @@ func (s *Service) BacktestRules(ctx context.Context, req BacktestRequest) (Backt
 	}
 
 	reasons := append(generation.CoverageReasons,
+		"regime_performance:"+performance.Version,
 		fmt.Sprintf("fixed_horizon_candles:%d", req.HoldingPeriodCandles),
 		fmt.Sprintf("trade_quantity:%s", req.Quantity.String()),
 		fmt.Sprintf("backtest_trades:%d", len(trades)),
@@ -280,7 +290,7 @@ func validateOutOfSampleStart(split time.Time, run domainresearch.Run) error {
 	return nil
 }
 
-func (s *Service) backtestRuleSeries(ctx context.Context, run domainresearch.Run, spec domainhypothesis.Hypothesis, series []stateSeries, req BacktestRequest) ([]domainbacktest.RoundTrip, BacktestSkipped, error) {
+func (s *Service) backtestRuleSeries(ctx context.Context, run domainresearch.Run, spec domainhypothesis.Hypothesis, series []stateSeries, req BacktestRequest) ([]domainresearch.RegimeTrade, BacktestSkipped, error) {
 	featureLookback := req.FeatureLookback
 	if featureLookback == 0 {
 		featureLookback = defaultRuleEvaluationFeatureLookback
@@ -290,7 +300,7 @@ func (s *Service) backtestRuleSeries(ctx context.Context, run domainresearch.Run
 		runtime = appfeatures.RuntimeState{WebSocketConnected: true, OrderbookValid: true}
 	}
 
-	var trades []domainbacktest.RoundTrip
+	var trades []domainresearch.RegimeTrade
 	var skipped BacktestSkipped
 	for _, item := range series {
 		duration, err := marketdata.IntervalDuration(item.Interval)
@@ -379,7 +389,7 @@ func (s *Service) backtestRuleSeries(ctx context.Context, run domainresearch.Run
 			if err != nil {
 				return nil, BacktestSkipped{}, fmt.Errorf("evaluate backtest round trip %s %s %s: %w", item.Symbol, item.Interval, state.CloseTime.Format(time.RFC3339), err)
 			}
-			trades = append(trades, trade)
+			trades = append(trades, domainresearch.RegimeTrade{Trade: trade, EntryRegime: state.Regime})
 			nextAvailableEntry = trade.Exit.Time
 		}
 	}
@@ -441,11 +451,11 @@ func summarizeBacktestSplit(initialEquity decimal.Decimal, trades []domainbackte
 	}, nil
 }
 
-func summarizeBacktestWalkForward(initialEquity decimal.Decimal, trades []domainbacktest.RoundTrip, run domainresearch.Run, coverage RegimeCoverage, folds int, policy domainresearch.ResultGatePolicy) (BacktestWalkForward, error) {
+func summarizeBacktestWalkForward(ctx context.Context, initialEquity decimal.Decimal, generation TradeGenerationResult, run domainresearch.Run, folds int, policy domainresearch.ResultGatePolicy) (BacktestWalkForward, error) {
 	if folds == 0 {
 		return BacktestWalkForward{}, nil
 	}
-	summary, err := domainbacktest.SummarizeRoundTripsByWalkForward(initialEquity, trades, domainbacktest.WalkForwardConfig{
+	summary, err := domainbacktest.SummarizeRoundTripsByWalkForward(initialEquity, generation.Trades, domainbacktest.WalkForwardConfig{
 		WindowStart: run.WindowStart,
 		WindowEnd:   run.WindowEnd,
 		Folds:       folds,
@@ -470,8 +480,25 @@ func summarizeBacktestWalkForward(initialEquity decimal.Decimal, trades []domain
 	foldPolicy := policy
 	foldPolicy.RequireOutOfSample = false
 	foldPolicy.RequireWalkForward = false
-	for _, fold := range summary.Folds {
-		metrics := backtestSummaryMetrics(coverage, fold.Summary)
+	foldTrades := make([][]domainresearch.RegimeTrade, len(summary.Folds))
+	for _, sample := range generation.RegimeTrades {
+		if err := ctx.Err(); err != nil {
+			return BacktestWalkForward{}, err
+		}
+		index := sort.Search(len(summary.Folds), func(i int) bool { return sample.Trade.Entry.Time.Before(summary.Folds[i].End) })
+		if index < len(summary.Folds) && !sample.Trade.Entry.Time.Before(summary.Folds[index].Start) && !sample.Trade.Exit.Time.After(summary.Folds[index].End) {
+			foldTrades[index] = append(foldTrades[index], sample)
+		}
+	}
+	for i, fold := range summary.Folds {
+		metrics := backtestSummaryMetrics(generation.Coverage, fold.Summary)
+		performance, err := domainresearch.SummarizeRegimePerformance(ctx, foldTrades[i])
+		if err != nil {
+			return BacktestWalkForward{}, err
+		}
+		metrics.RegimePerformance = &performance
+		metrics.RegimeAnalysisIncluded = fold.Summary.Trades > 0
+		result.RegimePerformance = append(result.RegimePerformance, performance)
 		evaluation, err := domainresearch.EvaluateMetricsGates(metrics, foldPolicy)
 		if err != nil {
 			return BacktestWalkForward{}, err
@@ -563,26 +590,25 @@ func backtestMetrics(coverage RegimeCoverage, summary domainbacktest.Summary, sp
 
 func backtestSummaryMetrics(coverage RegimeCoverage, summary domainbacktest.Summary) domainresearch.Metrics {
 	return domainresearch.Metrics{
-		Trades:                 summary.Trades,
-		RegimeStates:           coverage.Observed,
-		ExpectedRegimeStates:   coverage.Expected,
-		MissingRegimeStates:    coverage.Missing,
-		RegimeCoveragePct:      coverage.Percent,
-		FeesIncluded:           summary.Trades > 0,
-		SpreadIncluded:         summary.Trades > 0,
-		SlippageIncluded:       summary.Trades > 0,
-		RegimeAnalysisIncluded: coverage.Missing == 0,
-		GrossProfit:            summary.GrossProfit.String(),
-		GrossLoss:              summary.GrossLoss.String(),
-		TotalFees:              summary.TotalFees.String(),
-		NetPnL:                 summary.NetPnL.String(),
-		Expectancy:             summary.Expectancy.String(),
-		ProfitFactor:           summary.ProfitFactor.String(),
-		ProfitFactorDefined:    summary.ProfitFactorDefined,
-		WinRatePct:             decimalPct(summary.WinRate),
-		MaxDrawdownPct:         decimalPct(summary.MaxDrawdown),
-		InitialEquity:          summary.InitialEquity.String(),
-		FinalEquity:            summary.FinalEquity.String(),
+		Trades:               summary.Trades,
+		RegimeStates:         coverage.Observed,
+		ExpectedRegimeStates: coverage.Expected,
+		MissingRegimeStates:  coverage.Missing,
+		RegimeCoveragePct:    coverage.Percent,
+		FeesIncluded:         summary.Trades > 0,
+		SpreadIncluded:       summary.Trades > 0,
+		SlippageIncluded:     summary.Trades > 0,
+		GrossProfit:          summary.GrossProfit.String(),
+		GrossLoss:            summary.GrossLoss.String(),
+		TotalFees:            summary.TotalFees.String(),
+		NetPnL:               summary.NetPnL.String(),
+		Expectancy:           summary.Expectancy.String(),
+		ProfitFactor:         summary.ProfitFactor.String(),
+		ProfitFactorDefined:  summary.ProfitFactorDefined,
+		WinRatePct:           decimalPct(summary.WinRate),
+		MaxDrawdownPct:       decimalPct(summary.MaxDrawdown),
+		InitialEquity:        summary.InitialEquity.String(),
+		FinalEquity:          summary.FinalEquity.String(),
 	}
 }
 

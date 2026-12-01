@@ -1,7 +1,6 @@
 package research
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/VersoIt/Inquisitor/internal/backtest"
@@ -19,17 +18,6 @@ func balancedTemporalCounts(total int, counts ...int) bool {
 		total -= n
 	}
 	return total == 0
-}
-
-func temporalDecimal(field, raw string) (decimal.Decimal, error) {
-	if raw == "" || raw != strings.TrimSpace(raw) || len(raw) > 1024 || strings.ContainsAny(raw, "eE") {
-		return decimal.Zero, fmt.Errorf("%s requires a bounded fixed-point decimal", field)
-	}
-	d, err := decimal.NewFromString(raw)
-	if err != nil {
-		return decimal.Zero, fmt.Errorf("%s must be a decimal", field)
-	}
-	return d, nil
 }
 
 func validateTemporalShape(m Metrics) []string {
@@ -57,7 +45,7 @@ func validateTemporalShape(m Metrics) []string {
 		if f.value == "" {
 			continue
 		}
-		v, err := temporalDecimal(f.name, f.value)
+		v, err := fixedPointMetricDecimal(f.name, f.value)
 		if err != nil {
 			problems = append(problems, err.Error())
 		} else if strings.HasSuffix(f.name, "fees") && v.IsNegative() {
@@ -72,11 +60,11 @@ func validateTemporalMetrics(m Metrics) []string {
 	if len(problems) > 0 || m.TemporalPartitionVersion == "" {
 		return problems
 	}
-	total, err := temporalDecimal("net_pnl", m.NetPnL)
+	total, err := fixedPointMetricDecimal("net_pnl", m.NetPnL)
 	if err != nil {
 		return append(problems, err.Error())
 	}
-	fees, err := temporalDecimal("total_fees", m.TotalFees)
+	fees, err := fixedPointMetricDecimal("total_fees", m.TotalFees)
 	if err != nil || fees.IsNegative() {
 		return append(problems, "temporal accounting requires valid total_fees")
 	}
@@ -109,8 +97,8 @@ func validateTemporalMetrics(m Metrics) []string {
 		}
 		sum, feeSum := decimal.Zero, decimal.Zero
 		for _, p := range parts {
-			v, e1 := temporalDecimal(name+" net_pnl", p.net)
-			f, e2 := temporalDecimal(name+" fees", p.fee)
+			v, e1 := fixedPointMetricDecimal(name+" net_pnl", p.net)
+			f, e2 := fixedPointMetricDecimal(name+" fees", p.fee)
 			if e1 != nil || e2 != nil || f.IsNegative() {
 				problems = append(problems, name+" monetary accounting is incomplete or invalid")
 				return

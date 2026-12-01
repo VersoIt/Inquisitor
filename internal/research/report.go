@@ -77,6 +77,8 @@ func BuildReport(input ReportInput) (Report, error) {
 	if input.GeneratedAt.IsZero() {
 		return Report{}, errors.New("research report validation failed: generated_at is required")
 	}
+	metrics := input.Result.Metrics
+	metrics.RegimePerformance = cloneRegimePerformance(metrics.RegimePerformance)
 
 	return Report{
 		SchemaVersion: ReportSchemaVersion,
@@ -100,7 +102,7 @@ func BuildReport(input ReportInput) (Report, error) {
 			FinalStatus: input.Result.FinalStatus,
 			Outcome:     input.Result.Outcome,
 			Summary:     input.Result.Summary,
-			Metrics:     input.Result.Metrics,
+			Metrics:     metrics,
 			Reasons:     append([]string(nil), input.Result.Reasons...),
 			RecordedAt:  input.Result.RecordedAt.UTC(),
 		},
@@ -238,6 +240,24 @@ func RenderReportMarkdown(report Report) ([]byte, error) {
 	}
 	writeMarkdownTable(&builder, rows)
 	builder.WriteString("\n")
+	if p := report.Result.Metrics.RegimePerformance; p != nil {
+		builder.WriteString("## Entry Regime Performance\n\n")
+		builder.WriteString("Contract: `" + p.Version + "`. Full ledger; expectancy is quote currency, not R.\n\n")
+		builder.WriteString("| Entry regime | Trades | Wins | Losses | Breakeven | Net PnL | Fees | Win rate (%) | Profit factor | Expectancy (quote) |\n")
+		builder.WriteString("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n")
+		for _, g := range p.Groups {
+			statistics, err := g.Statistics()
+			if err != nil {
+				return nil, err
+			}
+			pf := "undefined (no losses)"
+			if statistics.ProfitFactorDefined {
+				pf = statistics.ProfitFactor.String()
+			}
+			fmt.Fprintf(&builder, "| %s | %d | %d | %d | %d | %s | %s | %s | %s | %s |\n", g.Regime, g.Trades, g.Wins, g.Losses, g.Breakeven, g.NetPnL, g.TotalFees, statistics.WinRatePct.String(), pf, statistics.ExpectancyQuote.String())
+		}
+		builder.WriteString("\n")
+	}
 
 	builder.WriteString("## Safety\n\n")
 	writeMarkdownTable(&builder, []markdownRow{
@@ -263,6 +283,7 @@ func RenderReportMarkdown(report Report) ([]byte, error) {
 
 func ValidateReport(report Report) error {
 	var problems []string
+	problems = append(problems, validateRegimePerformance(report.Result.Metrics)...)
 	if report.SchemaVersion != ReportSchemaVersion {
 		problems = append(problems, "schema_version is unsupported")
 	}
@@ -338,6 +359,9 @@ func reportSafety(result Result) ReportSafety {
 	gaps := []string{"live_execution_not_implemented"}
 	if !hasCompleteRExpectancy(metrics) {
 		gaps = append(gaps, "risk_normalized_expectancy_missing_or_incomplete")
+	}
+	if !hasRegimePerformance(metrics) {
+		gaps = append(gaps, "regime_performance_missing_or_unverified")
 	}
 	if (metrics.OutOfSample || metrics.WalkForwardFolds > 0) && metrics.TemporalPartitionVersion == "" {
 		gaps = append(gaps, "temporal_partition_unverified")

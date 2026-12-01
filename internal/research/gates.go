@@ -69,6 +69,9 @@ func EvaluateMetricsGates(metrics Metrics, policy ResultGatePolicy) (ResultGateE
 	if problems := validateTemporalMetrics(metrics); len(problems) > 0 {
 		return ResultGateEvaluation{}, fmt.Errorf("invalid temporal evidence: %s", strings.Join(problems, "; "))
 	}
+	if problems := validateRegimePerformance(metrics); len(problems) > 0 {
+		return ResultGateEvaluation{}, fmt.Errorf("invalid regime performance evidence: %s", strings.Join(problems, "; "))
+	}
 
 	evaluation := ResultGateEvaluation{
 		Enabled: policy.Enabled,
@@ -168,10 +171,10 @@ func EvaluateMetricsGates(metrics Metrics, policy ResultGatePolicy) (ResultGateE
 	if policy.RequireRegimeAnalysis {
 		addCheck(ResultGateCheck{
 			Name:      "regime_analysis",
-			Passed:    metrics.RegimeAnalysisIncluded,
-			Observed:  fmt.Sprintf("%t", metrics.RegimeAnalysisIncluded),
-			Threshold: "true",
-			Reason:    reasonIf(!metrics.RegimeAnalysisIncluded, "gate_regime_analysis_missing"),
+			Passed:    hasRegimePerformance(metrics),
+			Observed:  fmt.Sprintf("%t", hasRegimePerformance(metrics)),
+			Threshold: RegimePerformanceVersion,
+			Reason:    reasonIf(!hasRegimePerformance(metrics), "gate_regime_analysis_missing"),
 		})
 	}
 	if evaluation.Passed {
@@ -263,7 +266,7 @@ func incompleteValidationReasons(metrics Metrics, policy ResultGatePolicy) []str
 	if policy.RequireWalkForward && metrics.WalkForwardFolds == 0 {
 		reasons = append(reasons, "validation_incomplete:walk_forward")
 	}
-	if policy.RequireRegimeAnalysis && !metrics.RegimeAnalysisIncluded {
+	if policy.RequireRegimeAnalysis && !hasRegimePerformance(metrics) {
 		reasons = append(reasons, "validation_incomplete:regime_analysis")
 	}
 	return reasons

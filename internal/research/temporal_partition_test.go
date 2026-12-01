@@ -24,7 +24,7 @@ func purgedTemporalMetrics() research.Metrics {
 	m.WalkForwardPurgedTrades = 1
 	m.WalkForwardPurgedNetPnL = "3"
 	m.WalkForwardPurgedFees = "0.3"
-	return m
+	return withSyntheticRegimePerformance(m)
 }
 
 func TestTemporalResultMetadataMustReconcileCompleteLedger(t *testing.T) {

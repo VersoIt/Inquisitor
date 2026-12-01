@@ -38,6 +38,12 @@ cannot grant or resolve current entry authority. See [temporal partitions](resea
 for boundary semantics and remaining walk-forward limitations. Reading/revoking
 historical grants never upgrades or rewrites their source metrics.
 
+Current regime analysis also requires a reconciled `entry-regime-net-v1`
+[entry-regime performance breakdown](research-regime-performance.md), not just
+complete regime-data coverage. Missing/legacy or inconsistent group evidence blocks
+grant/current entry authorization without preventing revocation. Descriptive
+attribution is not proof of profitable edge in every observed regime.
+
 The original grant/time is immutable. A retry at the exact original clock can be
 skipped; a new invocation with the same ID and a later grant time conflicts. After
 an ambiguous response, use `show` before deciding how to proceed. Do not create
