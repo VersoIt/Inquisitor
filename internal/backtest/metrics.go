@@ -2,6 +2,7 @@ package backtest
 
 import (
 	"errors"
+	"sort"
 	"strings"
 	"time"
 
@@ -29,9 +30,11 @@ type Summary struct {
 }
 
 type SplitSummary struct {
-	SplitTime   time.Time
-	InSample    Summary
-	OutOfSample Summary
+	SplitTime        time.Time
+	InSample         Summary
+	OutOfSample      Summary
+	PartitionVersion string   `json:",omitempty"`
+	Purged           *Summary `json:",omitempty"`
 }
 
 type WalkForwardConfig struct {
@@ -41,9 +44,11 @@ type WalkForwardConfig struct {
 }
 
 type WalkForwardSummary struct {
-	WindowStart time.Time
-	WindowEnd   time.Time
-	Folds       []WalkForwardFold
+	WindowStart      time.Time
+	WindowEnd        time.Time
+	Folds            []WalkForwardFold
+	PartitionVersion string   `json:",omitempty"`
+	Purged           *Summary `json:",omitempty"`
 }
 
 type WalkForwardFold struct {
@@ -51,6 +56,32 @@ type WalkForwardFold struct {
 	Start   time.Time
 	End     time.Time
 	Summary Summary
+	Purged  *Summary `json:",omitempty"`
+}
+
+const TemporalPartitionVersion = "closed-by-cutoff-v1"
+const MaxWalkForwardFolds = 10000
+const MaxTemporalPartitionTrades = 100000
+
+func validateTemporalTrade(t RoundTrip) error {
+	if err := ValidateRoundTrip(t); err != nil {
+		return err
+	}
+	if t.Entry.Time.IsZero() || t.Exit.Time.IsZero() || t.Exit.Time.Before(t.Entry.Time) {
+		return errors.New("temporal partition requires known entry_time/exit_time and nonnegative holding time")
+	}
+	return nil
+}
+
+func optionalPurgedSummary(equity decimal.Decimal, trades []RoundTrip) (*Summary, error) {
+	if len(trades) == 0 {
+		return nil, nil
+	}
+	s, err := SummarizeRoundTrips(equity, trades)
+	if err != nil {
+		return nil, err
+	}
+	return &s, nil
 }
 
 func SummarizeRoundTrips(initialEquity decimal.Decimal, trades []RoundTrip) (Summary, error) {
@@ -113,14 +144,23 @@ func SummarizeRoundTripsBySplit(initialEquity decimal.Decimal, trades []RoundTri
 	if initialEquity.LessThanOrEqual(decimal.Zero) {
 		return SplitSummary{}, errors.New("backtest split summary validation failed: initial_equity must be positive")
 	}
+	if len(trades) > MaxTemporalPartitionTrades {
+		return SplitSummary{}, errors.New("temporal trade count exceeds safety limit")
+	}
 
 	var inSample []RoundTrip
 	var outOfSample []RoundTrip
+	var purged []RoundTrip
 	for index, trade := range trades {
-		if err := ValidateRoundTrip(trade); err != nil {
+		if err := validateTemporalTrade(trade); err != nil {
 			return SplitSummary{}, errors.New("backtest split summary validation failed: trade[" + decimal.NewFromInt(int64(index)).String() + "] " + err.Error())
 		}
 		if trade.Entry.Time.Before(splitTime.UTC()) {
+			// An outcome closing exactly at the cutoff is already known there.
+			if trade.Exit.Time.After(splitTime.UTC()) {
+				purged = append(purged, trade)
+				continue
+			}
 			inSample = append(inSample, trade)
 			continue
 		}
@@ -135,10 +175,16 @@ func SummarizeRoundTripsBySplit(initialEquity decimal.Decimal, trades []RoundTri
 	if err != nil {
 		return SplitSummary{}, err
 	}
+	purgedSummary, err := optionalPurgedSummary(initialEquity, purged)
+	if err != nil {
+		return SplitSummary{}, err
+	}
 	return SplitSummary{
-		SplitTime:   splitTime.UTC(),
-		InSample:    inSampleSummary,
-		OutOfSample: outOfSampleSummary,
+		SplitTime:        splitTime.UTC(),
+		InSample:         inSampleSummary,
+		OutOfSample:      outOfSampleSummary,
+		PartitionVersion: TemporalPartitionVersion,
+		Purged:           purgedSummary,
 	}, nil
 }
 
@@ -160,38 +206,57 @@ func SummarizeRoundTripsByWalkForward(initialEquity decimal.Decimal, trades []Ro
 	if cfg.Folds < 2 {
 		return WalkForwardSummary{}, errors.New("backtest walk-forward validation failed: folds must be at least 2")
 	}
+	duration := windowEnd.Sub(windowStart)
+	if !windowStart.Add(duration).Equal(windowEnd) || cfg.Folds > MaxWalkForwardFolds || int64(cfg.Folds) > int64(duration) || len(trades) > MaxTemporalPartitionTrades {
+		return WalkForwardSummary{}, errors.New("walk-forward duration, folds or trade count exceed supported bounds")
+	}
 
 	foldTrades := make([][]RoundTrip, cfg.Folds)
+	foldPurged := make([][]RoundTrip, cfg.Folds)
+	folds := make([]WalkForwardFold, cfg.Folds)
+	for i := range folds {
+		start, end := walkForwardFoldBounds(windowStart, windowEnd, cfg.Folds, i)
+		folds[i] = WalkForwardFold{Index: i + 1, Start: start, End: end}
+	}
+	var purged []RoundTrip
 	for index, trade := range trades {
-		if err := ValidateRoundTrip(trade); err != nil {
+		if err := validateTemporalTrade(trade); err != nil {
 			return WalkForwardSummary{}, errors.New("backtest walk-forward validation failed: trade[" + decimal.NewFromInt(int64(index)).String() + "] " + err.Error())
 		}
 		entry := trade.Entry.Time.UTC()
 		if entry.Before(windowStart) || !entry.Before(windowEnd) {
 			return WalkForwardSummary{}, errors.New("backtest walk-forward validation failed: trade[" + decimal.NewFromInt(int64(index)).String() + "] entry_time must be within walk-forward window")
 		}
-		foldIndex := walkForwardFoldIndex(entry, windowStart, windowEnd, cfg.Folds)
+		foldIndex := sort.Search(len(folds), func(i int) bool { return entry.Before(folds[i].End) })
+		if trade.Exit.Time.After(folds[foldIndex].End) {
+			foldPurged[foldIndex] = append(foldPurged[foldIndex], trade)
+			purged = append(purged, trade)
+			continue
+		}
 		foldTrades[foldIndex] = append(foldTrades[foldIndex], trade)
 	}
 
-	folds := make([]WalkForwardFold, 0, cfg.Folds)
 	for index := 0; index < cfg.Folds; index++ {
-		start, end := walkForwardFoldBounds(windowStart, windowEnd, cfg.Folds, index)
 		summary, err := SummarizeRoundTrips(initialEquity, foldTrades[index])
 		if err != nil {
 			return WalkForwardSummary{}, err
 		}
-		folds = append(folds, WalkForwardFold{
-			Index:   index + 1,
-			Start:   start,
-			End:     end,
-			Summary: summary,
-		})
+		folds[index].Summary = summary
+		folds[index].Purged, err = optionalPurgedSummary(initialEquity, foldPurged[index])
+		if err != nil {
+			return WalkForwardSummary{}, err
+		}
+	}
+	purgedSummary, err := optionalPurgedSummary(initialEquity, purged)
+	if err != nil {
+		return WalkForwardSummary{}, err
 	}
 	return WalkForwardSummary{
-		WindowStart: windowStart,
-		WindowEnd:   windowEnd,
-		Folds:       folds,
+		WindowStart:      windowStart,
+		WindowEnd:        windowEnd,
+		Folds:            folds,
+		PartitionVersion: TemporalPartitionVersion,
+		Purged:           purgedSummary,
 	}, nil
 }
 
@@ -227,23 +292,15 @@ func ValidateRoundTrip(trade RoundTrip) error {
 	return nil
 }
 
-func walkForwardFoldIndex(entry, windowStart, windowEnd time.Time, folds int) int {
-	duration := windowEnd.Sub(windowStart)
-	elapsed := entry.Sub(windowStart)
-	index := int((elapsed * time.Duration(folds)) / duration)
-	if index < 0 {
-		return 0
-	}
-	if index >= folds {
-		return folds - 1
-	}
-	return index
-}
-
 func walkForwardFoldBounds(windowStart, windowEnd time.Time, folds int, index int) (time.Time, time.Time) {
 	duration := windowEnd.Sub(windowStart)
-	start := windowStart.Add((duration * time.Duration(index)) / time.Duration(folds))
-	end := windowStart.Add((duration * time.Duration(index+1)) / time.Duration(folds))
+	// Quotient/remainder avoids overflowing duration*index for long windows.
+	width, remainder := duration/time.Duration(folds), duration%time.Duration(folds)
+	offset := func(i int) time.Duration {
+		return width*time.Duration(i) + (remainder*time.Duration(i))/time.Duration(folds)
+	}
+	start := windowStart.Add(offset(index))
+	end := windowStart.Add(offset(index + 1))
 	if index == folds-1 {
 		end = windowEnd
 	}

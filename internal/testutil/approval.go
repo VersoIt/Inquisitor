@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/VersoIt/Inquisitor/internal/backtest"
 	"github.com/VersoIt/Inquisitor/internal/hypothesis"
 	"github.com/VersoIt/Inquisitor/internal/paper"
 	"github.com/VersoIt/Inquisitor/internal/research"
@@ -52,6 +53,12 @@ func PaperApproval(t testing.TB) ApprovalFixture {
 	// Synthetic fixture evidence is explicit; never infer R from currency expectancy.
 	result.Metrics.ExpectancyR = "0.1"
 	result.Metrics.RiskNormalizedTrades = result.Metrics.Trades
+	result.Metrics.TemporalPartitionVersion = backtest.TemporalPartitionVersion
+	result.Metrics.InSampleNetPnL = "5"
+	result.Metrics.InSampleFees = "0.5"
+	result.Metrics.OutOfSampleFees = "0.5"
+	result.Metrics.WalkForwardNetPnL = "10"
+	result.Metrics.WalkForwardFees = "1"
 	run, err = research.FinalizeRun(run, result)
 	if err != nil {
 		t.Fatal(err)

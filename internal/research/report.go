@@ -226,6 +226,16 @@ func RenderReportMarkdown(report Report) ([]byte, error) {
 			markdownRow{"Walk-forward trades", strconv.Itoa(report.Result.Metrics.WalkForwardTrades)},
 		)
 	}
+	m := report.Result.Metrics
+	if m.TemporalPartitionVersion != "" {
+		rows = append(rows, markdownRow{"Temporal partition", m.TemporalPartitionVersion})
+		if m.OutOfSample {
+			rows = append(rows, markdownRow{"Split purged trades", strconv.Itoa(m.PurgedSplitTrades)}, markdownRow{"Split purged net PnL", markdownMetric(m.PurgedSplitNetPnL)}, markdownRow{"Split purged fees", markdownMetric(m.PurgedSplitFees)})
+		}
+		if m.WalkForwardFolds > 0 {
+			rows = append(rows, markdownRow{"Walk-forward purged trades", strconv.Itoa(m.WalkForwardPurgedTrades)}, markdownRow{"Walk-forward purged net PnL", markdownMetric(m.WalkForwardPurgedNetPnL)}, markdownRow{"Walk-forward purged fees", markdownMetric(m.WalkForwardPurgedFees)})
+		}
+	}
 	writeMarkdownTable(&builder, rows)
 	builder.WriteString("\n")
 
@@ -328,6 +338,9 @@ func reportSafety(result Result) ReportSafety {
 	gaps := []string{"live_execution_not_implemented"}
 	if !hasCompleteRExpectancy(metrics) {
 		gaps = append(gaps, "risk_normalized_expectancy_missing_or_incomplete")
+	}
+	if (metrics.OutOfSample || metrics.WalkForwardFolds > 0) && metrics.TemporalPartitionVersion == "" {
+		gaps = append(gaps, "temporal_partition_unverified")
 	}
 	if result.Outcome != OutcomeCandidate {
 		gaps = append(gaps, "candidate_outcome_not_reached")

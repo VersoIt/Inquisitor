@@ -35,6 +35,17 @@ type Metrics struct {
 	SignalSkips                    int     `json:"signal_skips"`
 	FeatureEvaluationFailures      int     `json:"feature_evaluation_failures"`
 	InSampleTrades                 int     `json:"in_sample_trades,omitempty"`
+	TemporalPartitionVersion       string  `json:"temporal_partition_version,omitempty"`
+	InSampleFees                   string  `json:"in_sample_fees,omitempty"`
+	OutOfSampleFees                string  `json:"out_of_sample_fees,omitempty"`
+	PurgedSplitTrades              int     `json:"purged_split_trades,omitempty"`
+	PurgedSplitNetPnL              string  `json:"purged_split_net_pnl,omitempty"`
+	PurgedSplitFees                string  `json:"purged_split_fees,omitempty"`
+	WalkForwardPurgedTrades        int     `json:"walk_forward_purged_trades,omitempty"`
+	WalkForwardPurgedNetPnL        string  `json:"walk_forward_purged_net_pnl,omitempty"`
+	WalkForwardPurgedFees          string  `json:"walk_forward_purged_fees,omitempty"`
+	WalkForwardNetPnL              string  `json:"walk_forward_net_pnl,omitempty"`
+	WalkForwardFees                string  `json:"walk_forward_fees,omitempty"`
 	OutOfSampleTrades              int     `json:"out_of_sample_trades,omitempty"`
 	GrossProfit                    string  `json:"gross_profit,omitempty"`
 	GrossLoss                      string  `json:"gross_loss,omitempty"`
@@ -304,10 +315,10 @@ func validateMetrics(finalStatus Status, outcome Outcome, metrics Metrics) []str
 	if metrics.OutOfSampleTrades < 0 {
 		problems = append(problems, "metrics.out_of_sample_trades must be greater than or equal to zero")
 	}
-	splitTrades := metrics.InSampleTrades + metrics.OutOfSampleTrades
-	if splitTrades > 0 && splitTrades != metrics.Trades {
+	if (metrics.InSampleTrades > 0 || metrics.OutOfSampleTrades > 0 || metrics.PurgedSplitTrades > 0) && !balancedTemporalCounts(metrics.Trades, metrics.InSampleTrades, metrics.OutOfSampleTrades, metrics.PurgedSplitTrades) {
 		problems = append(problems, "metrics split trade counts must balance")
 	}
+	problems = append(problems, validateTemporalMetrics(metrics)...)
 	problems = append(problems, validateOptionalDecimalMetric("metrics.gross_profit", metrics.GrossProfit, true)...)
 	problems = append(problems, validateOptionalDecimalMetric("metrics.gross_loss", metrics.GrossLoss, true)...)
 	problems = append(problems, validateOptionalDecimalMetric("metrics.total_fees", metrics.TotalFees, true)...)

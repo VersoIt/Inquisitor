@@ -34,6 +34,14 @@ fingerprint. New artifacts are checked end-to-end; legacy artifacts are readable
 without retroactive risk invention. Generic fixed-horizon/paper risk sourcing and
 the remaining research requirements are still open; no whole audit row is reclassified.
 
+The [temporal partition slice](research-temporal-partitions.md) now excludes trades
+closing after train/fold cutoffs from those scores, with separate purged accounting
+and current-version admission checks. Fixed-fold boundaries also handle indivisible
+windows without misclassification or duration multiplication overflow. Historical
+flags remain readable but cannot authorize current PAPER entry on their own.
+This is not trained walk-forward, independent per-fold replay or parameter stability;
+the historical audit snapshot and its 72/128 count remain unchanged.
+
 Delivery priority: finish the original specification in verified vertical slices,
 without confusing completed infrastructure with a profitable strategy. Admission
 to paper/live remains subject to the original research and safety gates.

@@ -49,10 +49,12 @@ type BacktestResult struct {
 }
 
 type BacktestSplit struct {
-	Included    bool
-	SplitTime   time.Time
-	InSample    domainbacktest.Summary
-	OutOfSample domainbacktest.Summary
+	Included         bool
+	SplitTime        time.Time
+	InSample         domainbacktest.Summary
+	OutOfSample      domainbacktest.Summary
+	PartitionVersion string                  `json:",omitempty"`
+	Purged           *domainbacktest.Summary `json:",omitempty"`
 }
 
 type BacktestWalkForward struct {
@@ -178,6 +180,10 @@ func (s *Service) BacktestRules(ctx context.Context, req BacktestRequest) (Backt
 			fmt.Sprintf("in_sample_trades:%d", split.InSample.Trades),
 			fmt.Sprintf("out_of_sample_trades:%d", split.OutOfSample.Trades),
 		)
+		reasons = append(reasons, "temporal_partition:"+split.PartitionVersion)
+		if split.Purged != nil {
+			reasons = append(reasons, fmt.Sprintf("split_purged_trades:%d", split.Purged.Trades))
+		}
 		if split.OutOfSample.Trades == 0 {
 			reasons = append(reasons, "out_of_sample_no_trades")
 		}
@@ -194,6 +200,9 @@ func (s *Service) BacktestRules(ctx context.Context, req BacktestRequest) (Backt
 			fmt.Sprintf("walk_forward_failed_folds:%d", walkForward.FailedFolds),
 		)
 		reasons = append(reasons, walkForward.Reasons...)
+		if walkForward.Summary.Purged != nil {
+			reasons = append(reasons, fmt.Sprintf("walk_forward_purged_trades:%d", walkForward.Summary.Purged.Trades))
+		}
 	} else {
 		reasons = append(reasons, "walk_forward_not_run")
 	}
@@ -423,10 +432,12 @@ func summarizeBacktestSplit(initialEquity decimal.Decimal, trades []domainbackte
 		return BacktestSplit{}, err
 	}
 	return BacktestSplit{
-		Included:    true,
-		SplitTime:   summary.SplitTime,
-		InSample:    summary.InSample,
-		OutOfSample: summary.OutOfSample,
+		Included:         true,
+		SplitTime:        summary.SplitTime,
+		InSample:         summary.InSample,
+		OutOfSample:      summary.OutOfSample,
+		PartitionVersion: summary.PartitionVersion,
+		Purged:           summary.Purged,
 	}, nil
 }
 
@@ -447,6 +458,9 @@ func summarizeBacktestWalkForward(initialEquity decimal.Decimal, trades []domain
 		Included: true,
 		Summary:  summary,
 	}
+	for _, fold := range summary.Folds {
+		result.Trades += fold.Summary.Trades
+	}
 	if !policy.Enabled {
 		result.FailedFolds = len(summary.Folds)
 		result.Reasons = append(result.Reasons, "walk_forward_gate_policy_disabled")
@@ -457,7 +471,6 @@ func summarizeBacktestWalkForward(initialEquity decimal.Decimal, trades []domain
 	foldPolicy.RequireOutOfSample = false
 	foldPolicy.RequireWalkForward = false
 	for _, fold := range summary.Folds {
-		result.Trades += fold.Summary.Trades
 		metrics := backtestSummaryMetrics(coverage, fold.Summary)
 		evaluation, err := domainresearch.EvaluateMetricsGates(metrics, foldPolicy)
 		if err != nil {
@@ -505,24 +518,45 @@ func backtestMetrics(coverage RegimeCoverage, summary domainbacktest.Summary, sp
 	metrics := backtestSummaryMetrics(coverage, summary)
 	metrics.FeatureEvaluationFailures = skipped.FeatureIncomplete
 	if split.Included {
+		metrics.TemporalPartitionVersion = split.PartitionVersion
 		metrics.OutOfSample = true
 		metrics.InSampleTrades = split.InSample.Trades
 		metrics.InSampleNetPnL = split.InSample.NetPnL.String()
+		metrics.InSampleFees = split.InSample.TotalFees.String()
 		metrics.InSampleProfitFactor = split.InSample.ProfitFactor.String()
 		metrics.InSampleProfitFactorDefined = split.InSample.ProfitFactorDefined
 		metrics.InSampleMaxDrawdownPct = decimalPct(split.InSample.MaxDrawdown)
 		metrics.OutOfSampleTrades = split.OutOfSample.Trades
 		metrics.OutOfSampleNetPnL = split.OutOfSample.NetPnL.String()
+		metrics.OutOfSampleFees = split.OutOfSample.TotalFees.String()
+		if split.Purged != nil {
+			metrics.PurgedSplitTrades = split.Purged.Trades
+			metrics.PurgedSplitNetPnL = split.Purged.NetPnL.String()
+			metrics.PurgedSplitFees = split.Purged.TotalFees.String()
+		}
 		metrics.OutOfSampleProfitFactor = split.OutOfSample.ProfitFactor.String()
 		metrics.OutOfSampleProfitFactorDefined = split.OutOfSample.ProfitFactorDefined
 		metrics.OutOfSampleMaxDrawdownPct = decimalPct(split.OutOfSample.MaxDrawdown)
 	}
 	if walkForward.Included {
+		metrics.TemporalPartitionVersion = walkForward.Summary.PartitionVersion
 		metrics.WalkForward = walkForward.Passed
 		metrics.WalkForwardFolds = len(walkForward.Summary.Folds)
 		metrics.WalkForwardPassedFolds = walkForward.PassedFolds
 		metrics.WalkForwardFailedFolds = walkForward.FailedFolds
 		metrics.WalkForwardTrades = walkForward.Trades
+		net, fees := decimal.Zero, decimal.Zero
+		for _, f := range walkForward.Summary.Folds {
+			net = net.Add(f.Summary.NetPnL)
+			fees = fees.Add(f.Summary.TotalFees)
+		}
+		metrics.WalkForwardNetPnL = net.String()
+		metrics.WalkForwardFees = fees.String()
+		if p := walkForward.Summary.Purged; p != nil {
+			metrics.WalkForwardPurgedTrades = p.Trades
+			metrics.WalkForwardPurgedNetPnL = p.NetPnL.String()
+			metrics.WalkForwardPurgedFees = p.TotalFees.String()
+		}
 	}
 	return metrics
 }

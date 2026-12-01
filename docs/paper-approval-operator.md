@@ -32,6 +32,12 @@ cannot authorize a new grant/entry. See the [unit-safe gate](research-expectancy
 for the fixed-horizon limitation and evidence requirements. Show/revoke remain
 available; do not relabel old currency metrics as R to bypass a refusal.
 
+OOS/fold evidence also requires the current `closed-by-cutoff-v1` contract and
+reconciled eligible/purged trade counts, PnL and fees. Legacy boolean flags alone
+cannot grant or resolve current entry authority. See [temporal partitions](research-temporal-partitions.md)
+for boundary semantics and remaining walk-forward limitations. Reading/revoking
+historical grants never upgrades or rewrites their source metrics.
+
 The original grant/time is immutable. A retry at the exact original clock can be
 skipped; a new invocation with the same ID and a later grant time conflicts. After
 an ambiguous response, use `show` before deciding how to proceed. Do not create

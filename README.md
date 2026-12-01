@@ -74,6 +74,10 @@ fixed-horizon runs remain INCONCLUSIVE until actual initial-risk data is availab
 New trend experiment reports now [capture entry-time risk and calculate R](docs/research-risk-returns.md)
 from verified modeled fills, without rewriting the frozen rejected experiment.
 
+Fixed-horizon research now [purges cross-boundary outcomes from train and fold scores](docs/research-temporal-partitions.md),
+with separately reconciled PnL/fees and versioned admission evidence. Legacy OOS
+flags alone cannot authorize current PAPER entry; trained walk-forward remains open.
+
 ## Current Scope
 
 This repository has progressed from the Phase 1 market-data foundation through research and paper-validation lifecycle slices, and has started the Phase 7 risk boundary:

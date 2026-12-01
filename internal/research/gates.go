@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/VersoIt/Inquisitor/internal/backtest"
 	"github.com/shopspring/decimal"
 )
 
@@ -64,6 +65,9 @@ func EvaluateMetricsGates(metrics Metrics, policy ResultGatePolicy) (ResultGateE
 	}
 	if problems := validateRExpectancyMetrics(metrics); len(problems) > 0 {
 		return ResultGateEvaluation{}, fmt.Errorf("invalid R expectancy evidence: %s", strings.Join(problems, "; "))
+	}
+	if problems := validateTemporalMetrics(metrics); len(problems) > 0 {
+		return ResultGateEvaluation{}, fmt.Errorf("invalid temporal evidence: %s", strings.Join(problems, "; "))
 	}
 
 	evaluation := ResultGateEvaluation{
@@ -129,6 +133,10 @@ func EvaluateMetricsGates(metrics Metrics, policy ResultGatePolicy) (ResultGateE
 				"gate_max_drawdown_failed:"+formatGateFloat(metrics.MaxDrawdownPct)+">"+formatGateFloat(policy.MaxDrawdownPct),
 			),
 		})
+	}
+	if policy.RequireOutOfSample || policy.RequireWalkForward {
+		verified := metrics.TemporalPartitionVersion == backtest.TemporalPartitionVersion
+		addCheck(ResultGateCheck{Name: "temporal_partition", Passed: verified, Observed: metrics.TemporalPartitionVersion, Threshold: backtest.TemporalPartitionVersion, Reason: reasonIf(!verified, "gate_temporal_partition_unverified")})
 	}
 	if policy.RequireOutOfSample {
 		addCheck(ResultGateCheck{
@@ -243,6 +251,9 @@ func ValidateResultGatePolicy(policy ResultGatePolicy) error {
 
 func incompleteValidationReasons(metrics Metrics, policy ResultGatePolicy) []string {
 	var reasons []string
+	if (policy.RequireOutOfSample || policy.RequireWalkForward) && metrics.TemporalPartitionVersion != backtest.TemporalPartitionVersion {
+		reasons = append(reasons, "validation_incomplete:temporal_partition")
+	}
 	if policy.ExpectancyUnit == ExpectancyUnitR && !hasCompleteRExpectancy(metrics) {
 		reasons = append(reasons, "validation_incomplete:expectancy_r")
 	}

@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/VersoIt/Inquisitor/internal/backtest"
 	"github.com/shopspring/decimal"
 
 	"github.com/VersoIt/Inquisitor/internal/research"
@@ -41,6 +42,8 @@ func TestEvaluateMetricsGatesTableDriven(t *testing.T) {
 			name: "fails min trades",
 			mutate: func(metrics *research.Metrics) {
 				metrics.Trades = 2
+				metrics.OutOfSampleTrades = 1
+				metrics.WalkForwardTrades = 2
 			},
 			wantReasons: []string{"gate_min_trades_failed:2<3"},
 		},
@@ -97,7 +100,7 @@ func TestEvaluateMetricsGatesTableDriven(t *testing.T) {
 			name: "fails missing out of sample",
 			mutate: func(metrics *research.Metrics) {
 				metrics.OutOfSample = false
-				metrics.OutOfSampleTrades = 0
+				clearTemporalSplit(metrics)
 			},
 			wantReasons: []string{"gate_out_of_sample_missing"},
 		},
@@ -105,6 +108,11 @@ func TestEvaluateMetricsGatesTableDriven(t *testing.T) {
 			name: "fails empty out of sample trades",
 			mutate: func(metrics *research.Metrics) {
 				metrics.OutOfSampleTrades = 0
+				metrics.InSampleTrades = 3
+				metrics.InSampleNetPnL = "2"
+				metrics.OutOfSampleNetPnL = "0"
+				metrics.InSampleFees = "0.5"
+				metrics.OutOfSampleFees = "0"
 			},
 			wantReasons: []string{"gate_out_of_sample_trades_missing"},
 		},
@@ -213,6 +221,7 @@ func TestDecideResultFromGatesTableDriven(t *testing.T) {
 				metrics.OutOfSample = false
 				metrics.InSampleTrades = 0
 				metrics.OutOfSampleTrades = 0
+				clearTemporalSplit(metrics)
 			},
 			want:       research.OutcomeInconclusive,
 			wantReason: "validation_incomplete:out_of_sample",
@@ -224,6 +233,8 @@ func TestDecideResultFromGatesTableDriven(t *testing.T) {
 				metrics.WalkForwardFolds = 0
 				metrics.WalkForwardPassedFolds = 0
 				metrics.WalkForwardTrades = 0
+				metrics.WalkForwardNetPnL = ""
+				metrics.WalkForwardFees = ""
 			},
 			want:       research.OutcomeInconclusive,
 			wantReason: "validation_incomplete:walk_forward",
@@ -239,6 +250,7 @@ func TestDecideResultFromGatesTableDriven(t *testing.T) {
 				metrics.Trades = 2
 				metrics.InSampleTrades = 1
 				metrics.OutOfSampleTrades = 1
+				metrics.WalkForwardTrades = 2
 			},
 			want:       research.OutcomeRejected,
 			wantReason: "research_decision_rejected_by_gates",
@@ -335,11 +347,13 @@ func gateResult(t *testing.T) research.Result {
 
 func gateMetrics() research.Metrics {
 	return research.Metrics{
-		Trades:                         3,
-		RegimeStates:                   10,
-		ExpectedRegimeStates:           10,
-		RegimeCoveragePct:              100,
-		InSampleTrades:                 1,
+		Trades:                   3,
+		RegimeStates:             10,
+		ExpectedRegimeStates:     10,
+		RegimeCoveragePct:        100,
+		InSampleTrades:           1,
+		TemporalPartitionVersion: backtest.TemporalPartitionVersion,
+		InSampleNetPnL:           "1", InSampleFees: "0.25", OutOfSampleFees: "0.25", WalkForwardNetPnL: "2", WalkForwardFees: "0.5",
 		OutOfSampleTrades:              2,
 		GrossProfit:                    "4",
 		GrossLoss:                      "2",
@@ -362,4 +376,13 @@ func gateMetrics() research.Metrics {
 		WalkForwardTrades:              3,
 		RegimeAnalysisIncluded:         true,
 	}
+}
+
+func clearTemporalSplit(m *research.Metrics) {
+	m.InSampleTrades = 0
+	m.OutOfSampleTrades = 0
+	m.InSampleNetPnL = ""
+	m.OutOfSampleNetPnL = ""
+	m.InSampleFees = ""
+	m.OutOfSampleFees = ""
 }
