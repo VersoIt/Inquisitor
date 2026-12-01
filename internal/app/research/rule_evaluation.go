@@ -248,6 +248,7 @@ func (s *Service) loadRegimeSeries(ctx context.Context, run domainresearch.Run) 
 			if err != nil {
 				return nil, RegimeCoverage{}, nil, fmt.Errorf("list regime states %s %s: %w", symbol, interval, err)
 			}
+			states = slices.Clone(states)
 			slices.SortFunc(states, func(left, right domainregime.State) int {
 				return left.CloseTime.Compare(right.CloseTime)
 			})

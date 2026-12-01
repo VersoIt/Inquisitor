@@ -1,0 +1,159 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+
+	appfeatures "github.com/VersoIt/Inquisitor/internal/app/features"
+	app "github.com/VersoIt/Inquisitor/internal/app/research"
+	"github.com/VersoIt/Inquisitor/internal/backtest"
+	"github.com/VersoIt/Inquisitor/internal/config"
+	"github.com/VersoIt/Inquisitor/internal/research"
+	"github.com/VersoIt/Inquisitor/internal/storage/postgres"
+	"github.com/shopspring/decimal"
+)
+
+type options struct {
+	configPath, runID, holdings, quantity string
+	train, test, minTrades                int
+	timeout, lookback                     time.Duration
+}
+
+func optionFlags(o *options) *flag.FlagSet {
+	f := flag.NewFlagSet("research-walk-forward", flag.ContinueOnError)
+	f.SetOutput(io.Discard)
+	f.StringVar(&o.configPath, "config", "configs/config.example.yaml", "config path")
+	f.StringVar(&o.runID, "run-id", "", "persisted source run; never updated")
+	f.IntVar(&o.train, "train-bars", 0, "rolling train width in source-interval bars")
+	f.IntVar(&o.test, "test-bars", 0, "adjacent test width in bars")
+	f.IntVar(&o.minTrades, "min-train-trades", 100, "minimum evaluated trades for train selection")
+	f.StringVar(&o.holdings, "holdings", "", "ascending comma-separated holding horizons in candles")
+	f.StringVar(&o.quantity, "quantity", "1", "fixed diagnostic quantity, not risk-engine sizing")
+	f.DurationVar(&o.timeout, "timeout", 2*time.Minute, "bounded diagnostic timeout, at most 30m")
+	f.DurationVar(&o.lookback, "feature-lookback", 168*time.Hour, "feature warmup before each observation")
+	return f
+}
+
+func parseOptions(args []string) (options, error) {
+	var o options
+	f := optionFlags(&o)
+	if err := f.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return options{}, flag.ErrHelp
+		}
+		return options{}, fmt.Errorf("invalid walk-forward flags")
+	}
+	if f.NArg() != 0 || o.configPath == "" || o.runID == "" || o.runID != strings.TrimSpace(o.runID) || o.train < 1 || o.train > research.MaxHoldingWalkForwardBars || o.test < 1 || o.test > research.MaxHoldingWalkForwardBars || o.minTrades < 1 || o.minTrades > o.train || o.timeout <= 0 || o.timeout > 30*time.Minute || o.lookback <= 0 {
+		return options{}, fmt.Errorf("run-id, bounded train/test/sample sizes, positive lookback and timeout are required")
+	}
+	if _, err := parseHoldings(o.holdings, o.train, o.test); err != nil {
+		return options{}, err
+	}
+	if _, err := parseQuantity(o.quantity); err != nil {
+		return options{}, err
+	}
+	return o, nil
+}
+
+func parseHoldings(raw string, train, test int) ([]int, error) {
+	parts := strings.Split(raw, ",")
+	if len(parts) < 2 || len(parts) > research.MaxHoldingWalkForwardCandidates {
+		return nil, fmt.Errorf("holdings requires 2-16 ascending candidates")
+	}
+	var values []int
+	previous := 0
+	for _, part := range parts {
+		n, err := strconv.Atoi(part)
+		if err != nil || n <= previous || n > train || n > test {
+			return nil, fmt.Errorf("holdings must be unique, ascending and fit both windows")
+		}
+		values = append(values, n)
+		previous = n
+	}
+	return values, nil
+}
+
+func parseQuantity(raw string) (decimal.Decimal, error) {
+	if raw == "" || len(raw) > 256 || raw != strings.TrimSpace(raw) || strings.ContainsAny(raw, "eE") {
+		return decimal.Zero, fmt.Errorf("quantity requires bounded fixed-point text")
+	}
+	d, err := decimal.NewFromString(raw)
+	if err != nil || !d.IsPositive() || d.Exponent() < -128 || d.Exponent() > 128 || d.Coefficient().BitLen() > 2048 {
+		return decimal.Zero, fmt.Errorf("quantity is invalid")
+	}
+	return d, nil
+}
+
+type holdingRunner interface {
+	EvaluateHoldingWalkForward(context.Context, app.HoldingWalkForwardRequest) (app.HoldingWalkForwardResult, error)
+}
+
+func execute(ctx context.Context, runner holdingRunner, req app.HoldingWalkForwardRequest, out io.Writer) error {
+	report, err := runner.EvaluateHoldingWalkForward(ctx, req)
+	if err != nil {
+		return err
+	}
+	encoder := json.NewEncoder(out)
+	encoder.SetIndent("", "  ")
+	return encoder.Encode(report)
+}
+
+func run(ctx context.Context, args []string, out io.Writer) error {
+	o, err := parseOptions(args)
+	if err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			var help options
+			flags := optionFlags(&help)
+			flags.SetOutput(out)
+			flags.PrintDefaults()
+			return nil
+		}
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, o.timeout)
+	defer cancel()
+	cfg, err := config.Load(o.configPath)
+	if err != nil {
+		return fmt.Errorf("load walk-forward configuration: %w", err)
+	}
+	policy, err := cfg.ResearchResultGatePolicy()
+	if err != nil {
+		return err
+	}
+	quantity, _ := parseQuantity(o.quantity)
+	initialEquity, err := parseQuantity(strconv.FormatFloat(cfg.Paper.InitialBalance, 'f', -1, 64))
+	if err != nil {
+		return fmt.Errorf("initial diagnostic equity is invalid")
+	}
+	holdings, _ := parseHoldings(o.holdings, o.train, o.test)
+	costs, err := backtest.NewCostModel(cfg.Fees.MakerBps, cfg.Fees.TakerBps, cfg.Risk.MaxSpreadBps, cfg.Slippage.DefaultBps, cfg.Slippage.ConservativeMultiplier)
+	if err != nil {
+		return err
+	}
+	db, err := postgres.Open(ctx, cfg.Database)
+	if err != nil {
+		return fmt.Errorf("connect walk-forward database failed")
+	}
+	defer db.Close()
+	candles := postgres.NewCandleRepository(db)
+	featuresConfig := appfeatures.DefaultServiceConfig()
+	featuresConfig.DataQuality.MaxStaleness = time.Duration(cfg.MarketData.MaxDataStalenessMs) * time.Millisecond
+	features := appfeatures.NewService(candles, postgres.NewPublicTradeRepository(db), postgres.NewOrderbookSnapshotRepository(db), featuresConfig)
+	service := app.NewService(postgres.NewHypothesisRepository(db), postgres.NewResearchRunRepository(db), app.WithRegimeRepository(postgres.NewRegimeStateRepository(db)), app.WithCandleRepository(candles), app.WithFeatureAssembler(features))
+	return execute(ctx, service, app.HoldingWalkForwardRequest{RunID: o.runID, TrainBars: o.train, TestBars: o.test, MinTrainTrades: o.minTrades, Holdings: holdings, InitialEquity: initialEquity, Quantity: quantity, Costs: costs, FeatureLookback: o.lookback, CandleLimit: 1000, TradeLimit: 1000, SnapshotLimit: 100, TestGates: policy}, out)
+}
+
+func main() {
+	if err := run(context.Background(), os.Args[1:], os.Stdout); err != nil {
+		fmt.Fprintln(os.Stderr, "research walk-forward failed:", err)
+		os.Exit(1)
+	}
+}

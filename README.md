@@ -86,6 +86,10 @@ Configured research/PAPER now [rejects single-trade dependency](docs/research-ou
 the full ledger, required OOS and enabled test folds must remain net-profitable
 after removing their best net outcome. This is a fixed-ledger diagnostic, not a replay.
 
+`cmd/research-walk-forward` now [selects holding horizons on train and independently replays the next test](docs/research-holding-walk-forward.md).
+Its bounded read-only report cannot grant trading permission or replace the
+remaining frozen-source, stability and persisted trained-validation requirements.
+
 ## Current Scope
 
 This repository has progressed from the Phase 1 market-data foundation through research and paper-validation lifecycle slices, and has started the Phase 7 risk boundary:

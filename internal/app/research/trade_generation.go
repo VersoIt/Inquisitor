@@ -14,6 +14,8 @@ import (
 )
 
 type TradeGenerationRequest struct {
+	CloseWithinWindow bool
+
 	Run                  domainresearch.Run
 	Symbol               string
 	Interval             string
@@ -30,6 +32,8 @@ type TradeGenerationRequest struct {
 }
 
 type TradeGenerationResult struct {
+	BoundaryVersion string `json:",omitempty"`
+
 	Symbol             string
 	Interval           string
 	Trades             []domainbacktest.RoundTrip
@@ -74,6 +78,11 @@ func (s *Service) GenerateRuleTrades(ctx context.Context, req TradeGenerationReq
 	if err != nil {
 		return TradeGenerationResult{}, err
 	}
+	if req.CloseWithinWindow {
+		if err := validateBoundedWindow(req.Run, interval, req.HoldingPeriodCandles); err != nil {
+			return TradeGenerationResult{}, err
+		}
+	}
 
 	scopedRun := req.Run
 	scopedRun.Symbols = []string{symbol}
@@ -81,6 +90,11 @@ func (s *Service) GenerateRuleTrades(ctx context.Context, req TradeGenerationReq
 	series, coverage, coverageReasons, err := s.loadRegimeSeries(ctx, scopedRun)
 	if err != nil {
 		return TradeGenerationResult{}, err
+	}
+	if req.CloseWithinWindow {
+		if err := validateBoundedStates(scopedRun, series); err != nil {
+			return TradeGenerationResult{}, err
+		}
 	}
 	minCoverage := req.MinRegimeCoveragePct
 	if minCoverage == 0 {
@@ -93,11 +107,15 @@ func (s *Service) GenerateRuleTrades(ctx context.Context, req TradeGenerationReq
 		CoverageReasons:    coverageReasons,
 		CoverageSufficient: coverage.Percent >= minCoverage,
 	}
+	if req.CloseWithinWindow {
+		result.BoundaryVersion = BoundedWindowVersion
+	}
 	if !result.CoverageSufficient {
 		return result, nil
 	}
 
 	trades, skipped, err := s.backtestRuleSeries(ctx, req.Run, hypothesis.Spec, series, BacktestRequest{
+		CloseWithinWindow:    req.CloseWithinWindow,
 		FeatureLookback:      req.FeatureLookback,
 		HoldingPeriodCandles: req.HoldingPeriodCandles,
 		Quantity:             req.Quantity,

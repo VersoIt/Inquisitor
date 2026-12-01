@@ -1,0 +1,229 @@
+package research
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/VersoIt/Inquisitor/internal/backtest"
+	domain "github.com/VersoIt/Inquisitor/internal/research"
+	"github.com/shopspring/decimal"
+)
+
+type HoldingWalkForwardRequest struct {
+	RunID                                  string
+	TrainBars, TestBars, MinTrainTrades    int
+	Holdings                               []int
+	InitialEquity, Quantity                decimal.Decimal
+	Costs                                  backtest.CostModel
+	FeatureLookback                        time.Duration
+	CandleLimit, TradeLimit, SnapshotLimit int
+	TestGates                              domain.ResultGatePolicy
+}
+
+type HoldingWalkForwardSample struct {
+	Start, End   time.Time
+	Coverage     RegimeCoverage
+	Skipped      BacktestSkipped
+	Summary      backtest.Summary
+	Metrics      domain.Metrics
+	LedgerSHA256 string
+}
+
+type HoldingTrainingResult struct {
+	HoldingCandles int
+	Sample         HoldingWalkForwardSample
+}
+
+type HoldingWindowResult struct {
+	Window          domain.TrainTestWindow
+	Training        []HoldingTrainingResult
+	SelectedHolding int
+	Test            *HoldingWalkForwardSample `json:",omitempty"`
+	TestTrades      []domain.RegimeTrade      `json:",omitempty"`
+	TestGates       domain.ResultGateEvaluation
+	Reason          string `json:",omitempty"`
+}
+
+type HoldingWalkForwardResult struct {
+	Version                                                        string
+	SourceRun                                                      domain.Run
+	Plan                                                           domain.HoldingWalkForwardPlan
+	Settings                                                       HoldingWalkForwardRequest
+	SettingsSHA256                                                 string
+	AppliedTestGates                                               domain.ResultGatePolicy
+	Windows                                                        []HoldingWindowResult
+	PassedWindows, FailedWindows, SkippedWindows, UncheckedWindows int
+	TestNetPnL                                                     decimal.Decimal
+	AllTestGatesPassed                                             bool
+	PaperTradingAllowed, LiveTradingAllowed                        bool
+	Limitations                                                    []string
+}
+
+// EvaluateHoldingWalkForward is read-only. Each candidate is generated independently
+// inside train; only the selected candidate is generated on the next test window.
+// This report cannot replace persisted CANDIDATE/approval evidence.
+func (s *Service) EvaluateHoldingWalkForward(ctx context.Context, req HoldingWalkForwardRequest) (HoldingWalkForwardResult, error) {
+	if err := ctx.Err(); err != nil {
+		return HoldingWalkForwardResult{}, err
+	}
+	if s == nil || s.runs == nil {
+		return HoldingWalkForwardResult{}, fmt.Errorf("holding walk-forward requires a research run repository")
+	}
+	req.Holdings = slices.Clone(req.Holdings)
+	if err := validateHoldingWalkForwardRequest(req); err != nil {
+		return HoldingWalkForwardResult{}, err
+	}
+	if req.FeatureLookback == 0 {
+		req.FeatureLookback = defaultRuleEvaluationFeatureLookback
+	}
+	runs, err := s.runs.ListRuns(ctx, domain.Query{RunID: req.RunID, Limit: 2})
+	if err != nil {
+		return HoldingWalkForwardResult{}, fmt.Errorf("load walk-forward source: %w", err)
+	}
+	if len(runs) != 1 || runs[0].RunID != req.RunID {
+		return HoldingWalkForwardResult{}, fmt.Errorf("walk-forward requires exactly one matching source run")
+	}
+	run := runs[0]
+	if err := domain.ValidateRun(run); err != nil {
+		return HoldingWalkForwardResult{}, err
+	}
+	if len(run.Symbols) != 1 || len(run.Intervals) != 1 {
+		return HoldingWalkForwardResult{}, fmt.Errorf("holding walk-forward v1 requires one symbol and interval")
+	}
+	run.Symbols, run.Intervals, run.Notes = slices.Clone(run.Symbols), slices.Clone(run.Intervals), slices.Clone(run.Notes)
+	plan := domain.HoldingWalkForwardPlan{Start: run.WindowStart, End: run.WindowEnd, Interval: run.Intervals[0], TrainBars: req.TrainBars, TestBars: req.TestBars, MinTrainTrades: req.MinTrainTrades, Holdings: slices.Clone(req.Holdings)}
+	windows, err := domain.HoldingWalkForwardWindows(plan)
+	if err != nil {
+		return HoldingWalkForwardResult{}, err
+	}
+	fingerprint, err := domain.ExperimentHash(struct {
+		Version  string
+		Run      domain.Run
+		Settings HoldingWalkForwardRequest
+	}{domain.HoldingWalkForwardVersion, run, req})
+	if err != nil {
+		return HoldingWalkForwardResult{}, err
+	}
+	policy := req.TestGates
+	policy.RequireOutOfSample, policy.RequireWalkForward = false, false
+	result := HoldingWalkForwardResult{Version: domain.HoldingWalkForwardVersion, SourceRun: run, Plan: plan, Settings: req, SettingsSHA256: fingerprint, AppliedTestGates: policy,
+		Limitations: []string{
+			"read-only diagnostic, not persisted research approval or permission to trade",
+			"fixed quantity and holding-horizon search, not production-equivalent risk/stop execution",
+			"each window starts flat with the same initial equity; test PnL sum is not compounded portfolio performance",
+			"database reads are not a frozen snapshot; ledger hashes are not complete code/data/config provenance",
+			"regime processing timestamps and feature provenance are not a general no-lookahead certification",
+			"runtime websocket/book health is assumed, not reconstructed historical evidence",
+			"later train windows may include earlier test history; this is rolling validation, not a permanent holdout",
+			"no full parameter-neighborhood stability acceptance or embargo is implemented",
+		}}
+	for _, window := range windows {
+		fold := HoldingWindowResult{Window: window}
+		var scores []domain.HoldingTrainScore
+		for _, holding := range plan.Holdings {
+			sample, _, err := s.evaluateHoldingSample(ctx, req, run, window.TrainStart, window.TrainEnd, holding)
+			if err != nil {
+				return HoldingWalkForwardResult{}, fmt.Errorf("window %d train holding %d: %w", window.Index, holding, err)
+			}
+			fold.Training = append(fold.Training, HoldingTrainingResult{HoldingCandles: holding, Sample: sample})
+			trades := sample.Summary.Trades
+			if sample.Coverage.Missing != 0 {
+				trades = 0
+			}
+			scores = append(scores, domain.HoldingTrainScore{HoldingCandles: holding, Trades: trades, NetPnL: sample.Summary.NetPnL.String()})
+		}
+		selected, err := domain.SelectHoldingOnTrain(plan, scores)
+		if err != nil {
+			return HoldingWalkForwardResult{}, err
+		}
+		fold.SelectedHolding = selected
+		if selected == 0 {
+			fold.Reason = "no_eligible_train_candidate"
+			result.SkippedWindows++
+			result.Windows = append(result.Windows, fold)
+			continue
+		}
+		sample, trades, err := s.evaluateHoldingSample(ctx, req, run, window.TestStart, window.TestEnd, selected)
+		if err != nil {
+			return HoldingWalkForwardResult{}, fmt.Errorf("window %d test holding %d: %w", window.Index, selected, err)
+		}
+		fold.Test, fold.TestTrades = &sample, trades
+		fold.TestGates, err = domain.EvaluateMetricsGates(sample.Metrics, policy)
+		if err != nil {
+			return HoldingWalkForwardResult{}, err
+		}
+		switch {
+		case !policy.Enabled:
+			result.UncheckedWindows++
+		case sample.Coverage.Missing == 0 && fold.TestGates.Passed:
+			result.PassedWindows++
+		default:
+			result.FailedWindows++
+			if sample.Coverage.Missing != 0 {
+				fold.Reason = "test_regime_coverage_incomplete"
+			}
+		}
+		result.TestNetPnL = result.TestNetPnL.Add(sample.Summary.NetPnL)
+		result.Windows = append(result.Windows, fold)
+	}
+	if err := ctx.Err(); err != nil {
+		return HoldingWalkForwardResult{}, err
+	}
+	result.AllTestGatesPassed = policy.Enabled && result.PassedWindows == len(windows)
+	return result, nil
+}
+
+func validateHoldingWalkForwardRequest(req HoldingWalkForwardRequest) error {
+	if req.RunID == "" || req.RunID != strings.TrimSpace(req.RunID) || len(req.Holdings) < 2 || len(req.Holdings) > domain.MaxHoldingWalkForwardCandidates {
+		return fmt.Errorf("walk-forward requires run identity and bounded candidate set")
+	}
+	for _, v := range []decimal.Decimal{req.InitialEquity, req.Quantity, req.Costs.MakerFeeBPS, req.Costs.TakerFeeBPS, req.Costs.SpreadBPS, req.Costs.SlippageBPS, req.Costs.SlippageConservativeFactor, req.TestGates.MinProfitFactor, req.TestGates.MinExpectancy} {
+		if v.Exponent() < -128 || v.Exponent() > 128 || v.Coefficient().BitLen() > 2048 {
+			return fmt.Errorf("walk-forward numeric bounds exceeded")
+		}
+	}
+	return validateBacktestRequest(BacktestRequest{RunID: req.RunID, FeatureLookback: req.FeatureLookback, HoldingPeriodCandles: req.Holdings[0], InitialEquity: req.InitialEquity, Quantity: req.Quantity, Costs: req.Costs, ResultGates: req.TestGates, CandleLimit: req.CandleLimit, TradeLimit: req.TradeLimit, SnapshotLimit: req.SnapshotLimit})
+}
+
+func (s *Service) evaluateHoldingSample(ctx context.Context, req HoldingWalkForwardRequest, source domain.Run, start, end time.Time, holding int) (HoldingWalkForwardSample, []domain.RegimeTrade, error) {
+	run := source
+	run.WindowStart, run.WindowEnd = start, end
+	g, err := s.GenerateRuleTrades(ctx, TradeGenerationRequest{Run: run, CloseWithinWindow: true, MinRegimeCoveragePct: 100, HoldingPeriodCandles: holding, Quantity: req.Quantity, Costs: req.Costs, FeatureLookback: req.FeatureLookback, CandleLimit: req.CandleLimit, TradeLimit: req.TradeLimit, SnapshotLimit: req.SnapshotLimit})
+	if err != nil {
+		return HoldingWalkForwardSample{}, nil, err
+	}
+	summary, err := backtest.SummarizeRoundTrips(req.InitialEquity, g.Trades)
+	if err != nil {
+		return HoldingWalkForwardSample{}, nil, err
+	}
+	metrics := backtestSummaryMetrics(g.Coverage, summary)
+	metrics.RegimeAnalysisIncluded = len(g.Trades) > 0
+	metrics.FeatureEvaluationFailures = g.Skipped.FeatureIncomplete
+	regimes, err := domain.SummarizeRegimePerformance(ctx, g.RegimeTrades)
+	if err != nil {
+		return HoldingWalkForwardSample{}, nil, err
+	}
+	outliers, err := domain.SummarizeOutlierRobustness(ctx, g.Trades, time.Time{})
+	if err != nil {
+		return HoldingWalkForwardSample{}, nil, err
+	}
+	metrics.RegimePerformance, metrics.OutlierRobustness = &regimes, &outliers
+	hash := sha256.New()
+	_, _ = hash.Write([]byte(domain.HoldingWalkForwardVersion + "\n" + BoundedWindowVersion + "\n"))
+	encoder := json.NewEncoder(hash)
+	for _, trade := range g.RegimeTrades {
+		if err := ctx.Err(); err != nil {
+			return HoldingWalkForwardSample{}, nil, err
+		}
+		if err := encoder.Encode(trade); err != nil {
+			return HoldingWalkForwardSample{}, nil, err
+		}
+	}
+	return HoldingWalkForwardSample{Start: start, End: end, Summary: summary, Metrics: metrics, Coverage: g.Coverage, Skipped: g.Skipped, LedgerSHA256: hex.EncodeToString(hash.Sum(nil))}, g.RegimeTrades, nil
+}

@@ -57,6 +57,14 @@ positive remainder; missing legacy evidence cannot authorize entry. This covers
 the fixed-ledger outlier check, not counterfactual replay, cluster sensitivity,
 trained walk-forward or parameter stability. The historical audit remains unchanged.
 
+The first [train-only holding-horizon walk-forward](research-holding-walk-forward.md)
+now independently generates all declared candidates inside bounded train windows,
+selects by net PnL and replays only the winner on each next test. A read-only CLI
+emits the source/settings fingerprints, train scores, test ledgers and gate results.
+It cannot rewrite the source or authorize trading. Frozen-source snapshots,
+persisted trained-validation evidence, broader strategy parameters and stability
+acceptance are still open; phase 5 and the historical audit remain partial.
+
 Delivery priority: finish the original specification in verified vertical slices,
 without confusing completed infrastructure with a profitable strategy. Admission
 to paper/live remains subject to the original research and safety gates.

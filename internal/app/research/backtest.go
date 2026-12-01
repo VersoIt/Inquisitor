@@ -19,6 +19,8 @@ import (
 )
 
 type BacktestRequest struct {
+	CloseWithinWindow bool
+
 	RunID                string
 	FeatureLookback      time.Duration
 	MinRegimeCoveragePct float64
@@ -73,6 +75,8 @@ type BacktestWalkForward struct {
 }
 
 type BacktestSkipped struct {
+	WindowBoundary int `json:",omitempty"`
+
 	RegimeBlocked     int
 	FeatureIncomplete int
 	NoDirection       int
@@ -117,6 +121,7 @@ func (s *Service) BacktestRules(ctx context.Context, req BacktestRequest) (Backt
 		return BacktestResult{}, err
 	}
 	generation, err := s.GenerateRuleTrades(ctx, TradeGenerationRequest{
+		CloseWithinWindow:    req.CloseWithinWindow,
 		Run:                  run,
 		FeatureLookback:      req.FeatureLookback,
 		MinRegimeCoveragePct: req.MinRegimeCoveragePct,
@@ -314,7 +319,7 @@ func (s *Service) backtestRuleSeries(ctx context.Context, run domainresearch.Run
 		if err != nil {
 			return nil, BacktestSkipped{}, err
 		}
-		candles, err := s.backtestCandles(ctx, run, item, duration, req.HoldingPeriodCandles)
+		candles, err := s.backtestCandles(ctx, run, item, duration, req.HoldingPeriodCandles, req.CloseWithinWindow)
 		if err != nil {
 			return nil, BacktestSkipped{}, err
 		}
@@ -326,6 +331,13 @@ func (s *Service) backtestRuleSeries(ctx context.Context, run domainresearch.Run
 		var previous domainhypothesis.FeatureSnapshot
 		nextAvailableEntry := time.Time{}
 		for _, state := range item.States {
+			if err := ctx.Err(); err != nil {
+				return nil, BacktestSkipped{}, err
+			}
+			if req.CloseWithinWindow && state.CloseTime.Add(time.Duration(req.HoldingPeriodCandles)*duration).After(run.WindowEnd) {
+				skipped.WindowBoundary++
+				continue
+			}
 			if allowed, _ := hypothesisAllowsRegime(spec, state); !allowed {
 				skipped.RegimeBlocked++
 				continue
@@ -403,23 +415,33 @@ func (s *Service) backtestRuleSeries(ctx context.Context, run domainresearch.Run
 	return trades, skipped, nil
 }
 
-func (s *Service) backtestCandles(ctx context.Context, run domainresearch.Run, item stateSeries, duration time.Duration, holdingPeriodCandles int) ([]marketdata.Candle, error) {
+func (s *Service) backtestCandles(ctx context.Context, run domainresearch.Run, item stateSeries, duration time.Duration, holdingPeriodCandles int, bounded bool) ([]marketdata.Candle, error) {
 	limit := item.Expected + holdingPeriodCandles + 2
+	end := run.WindowEnd.Add(time.Duration(holdingPeriodCandles) * duration)
+	if bounded {
+		end = run.WindowEnd
+	}
 	candles, err := s.candles.ListCandles(ctx, marketdata.CandleQuery{
 		Exchange: run.Exchange,
 		Category: run.Category,
 		Symbol:   item.Symbol,
 		Interval: item.Interval,
 		Start:    run.WindowStart,
-		End:      run.WindowEnd.Add(time.Duration(holdingPeriodCandles) * duration),
+		End:      end,
 		Limit:    limit,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("list backtest candles %s %s: %w", item.Symbol, item.Interval, err)
 	}
+	candles = slices.Clone(candles)
 	slices.SortFunc(candles, func(left, right marketdata.Candle) int {
 		return left.OpenTime.Compare(right.OpenTime)
 	})
+	if bounded {
+		if err := validateBoundedCandles(run, item, candles, duration); err != nil {
+			return nil, err
+		}
+	}
 	return candles, nil
 }
 
