@@ -77,6 +77,7 @@ func TestPaperApprovalRejectsChangedOrInsufficientEvidence(t *testing.T) {
 		}},
 		{"missing costs", func(f *testutil.ApprovalFixture) { f.Evidence.Result.Metrics.SlippageIncluded = false }},
 		{"disabled gates", func(f *testutil.ApprovalFixture) { f.Policy.Enabled = false }},
+		{"outlier checks disabled", func(f *testutil.ApprovalFixture) { f.Policy.RequireOutlierRobustness = false }},
 		{"weak policy PF", func(f *testutil.ApprovalFixture) { f.Policy.MinProfitFactor = decimal.NewFromInt(1) }},
 		{"nonfinite policy", func(f *testutil.ApprovalFixture) { f.Policy.MaxDrawdownPct = math.NaN() }},
 	}

@@ -44,6 +44,12 @@ complete regime-data coverage. Missing/legacy or inconsistent group evidence blo
 grant/current entry authorization without preventing revocation. Descriptive
 attribution is not proof of profitable edge in every observed regime.
 
+Full-ledger and OOS [remove-best-trade evidence](research-outlier-robustness.md)
+must also pass `remove-best-net-v1`: after deleting the best net outcome, at least
+one trade and strictly positive net PnL must remain in each required sample. An old
+policy disabling this guard or absent historical evidence cannot authorize current
+PAPER. Source JSON remains unchanged, and revocation does not require these checks.
+
 The original grant/time is immutable. A retry at the exact original clock can be
 skipped; a new invocation with the same ID and a later grant time conflicts. After
 an ambiguous response, use `show` before deciding how to proceed. Do not create

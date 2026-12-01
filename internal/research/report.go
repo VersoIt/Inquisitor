@@ -77,8 +77,7 @@ func BuildReport(input ReportInput) (Report, error) {
 	if input.GeneratedAt.IsZero() {
 		return Report{}, errors.New("research report validation failed: generated_at is required")
 	}
-	metrics := input.Result.Metrics
-	metrics.RegimePerformance = cloneRegimePerformance(metrics.RegimePerformance)
+	metrics := cloneMetrics(input.Result.Metrics)
 
 	return Report{
 		SchemaVersion: ReportSchemaVersion,
@@ -259,6 +258,30 @@ func RenderReportMarkdown(report Report) ([]byte, error) {
 		builder.WriteString("\n")
 	}
 
+	if p := report.Result.Metrics.OutlierRobustness; p != nil {
+		builder.WriteString("## Outlier Sensitivity\n\n")
+		builder.WriteString("Contract: `" + p.Version + "`. Fixed-ledger removal, not a replay; net PnL already includes costs.\n\n")
+		rows := []struct {
+			name   string
+			sample OutlierSample
+		}{{"Full ledger", p.Full}}
+		if p.OutOfSample != nil {
+			rows = append(rows, struct {
+				name   string
+				sample OutlierSample
+			}{"Out of sample", *p.OutOfSample})
+		}
+		builder.WriteString("| Sample | Trades | Net PnL | Best trade net PnL | Remaining trades | Net PnL without best | Fees without best |\n")
+		builder.WriteString("| --- | --- | --- | --- | --- | --- | --- |\n")
+		for _, row := range rows {
+			remainder, err := row.sample.WithoutBest()
+			if err != nil {
+				return nil, err
+			}
+			fmt.Fprintf(&builder, "| %s | %d | %s | %s | %d | %s | %s |\n", row.name, row.sample.Trades, row.sample.NetPnL, markdownMetric(row.sample.BestNetPnL), remainder.Trades, remainder.NetPnL, remainder.TotalFees)
+		}
+		builder.WriteString("\n")
+	}
 	builder.WriteString("## Safety\n\n")
 	writeMarkdownTable(&builder, []markdownRow{
 		{"Live trading allowed", strconv.FormatBool(report.Safety.LiveTradingAllowed)},
@@ -284,6 +307,7 @@ func RenderReportMarkdown(report Report) ([]byte, error) {
 func ValidateReport(report Report) error {
 	var problems []string
 	problems = append(problems, validateRegimePerformance(report.Result.Metrics)...)
+	problems = append(problems, validateOutlierRobustness(report.Result.Metrics)...)
 	if report.SchemaVersion != ReportSchemaVersion {
 		problems = append(problems, "schema_version is unsupported")
 	}
@@ -359,6 +383,16 @@ func reportSafety(result Result) ReportSafety {
 	gaps := []string{"live_execution_not_implemented"}
 	if !hasCompleteRExpectancy(metrics) {
 		gaps = append(gaps, "risk_normalized_expectancy_missing_or_incomplete")
+	}
+	if metrics.OutlierRobustness == nil {
+		gaps = append(gaps, "outlier_robustness_unverified")
+	} else if checks, err := outlierGateChecks(metrics, metrics.OutOfSample); err == nil {
+		for _, check := range checks {
+			if !check.Passed {
+				gaps = append(gaps, "outlier_robustness_failed")
+				break
+			}
+		}
 	}
 	if !hasRegimePerformance(metrics) {
 		gaps = append(gaps, "regime_performance_missing_or_unverified")

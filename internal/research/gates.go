@@ -12,6 +12,8 @@ import (
 )
 
 type ResultGatePolicy struct {
+	RequireOutlierRobustness bool `json:"require_outlier_robustness,omitempty"`
+
 	Enabled               bool            `json:"enabled"`
 	MinTrades             int             `json:"min_trades"`
 	MinProfitFactor       decimal.Decimal `json:"min_profit_factor"`
@@ -71,6 +73,9 @@ func EvaluateMetricsGates(metrics Metrics, policy ResultGatePolicy) (ResultGateE
 	}
 	if problems := validateRegimePerformance(metrics); len(problems) > 0 {
 		return ResultGateEvaluation{}, fmt.Errorf("invalid regime performance evidence: %s", strings.Join(problems, "; "))
+	}
+	if problems := validateOutlierRobustness(metrics); len(problems) > 0 {
+		return ResultGateEvaluation{}, fmt.Errorf("invalid outlier evidence: %s", strings.Join(problems, "; "))
 	}
 
 	evaluation := ResultGateEvaluation{
@@ -177,6 +182,15 @@ func EvaluateMetricsGates(metrics Metrics, policy ResultGatePolicy) (ResultGateE
 			Reason:    reasonIf(!hasRegimePerformance(metrics), "gate_regime_analysis_missing"),
 		})
 	}
+	if policy.RequireOutlierRobustness {
+		checks, err := outlierGateChecks(metrics, policy.RequireOutOfSample)
+		if err != nil {
+			return ResultGateEvaluation{}, err
+		}
+		for _, check := range checks {
+			addCheck(check)
+		}
+	}
 	if evaluation.Passed {
 		evaluation.Reasons = append(evaluation.Reasons, "research_gates_passed")
 		evaluation.CandidateEligible = true
@@ -254,6 +268,9 @@ func ValidateResultGatePolicy(policy ResultGatePolicy) error {
 
 func incompleteValidationReasons(metrics Metrics, policy ResultGatePolicy) []string {
 	var reasons []string
+	if policy.RequireOutlierRobustness && (metrics.OutlierRobustness == nil || policy.RequireOutOfSample && metrics.OutlierRobustness.OutOfSample == nil) {
+		reasons = append(reasons, "validation_incomplete:outlier_robustness")
+	}
 	if (policy.RequireOutOfSample || policy.RequireWalkForward) && metrics.TemporalPartitionVersion != backtest.TemporalPartitionVersion {
 		reasons = append(reasons, "validation_incomplete:temporal_partition")
 	}

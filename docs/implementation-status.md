@@ -50,6 +50,13 @@ trades. Legacy flags do not authorize current PAPER entry. Per-regime R/drawdown
 sample sufficiency and profitable edge remain open, so the historical baseline is
 not reclassified as a complete phase-5 acceptance.
 
+The [single-trade dependency guard](research-outlier-robustness.md) now records
+versioned full/OOS remove-best diagnostics, with exact cost/count reconciliation
+and eligible-fold checks. Configured research and current PAPER require a strictly
+positive remainder; missing legacy evidence cannot authorize entry. This covers
+the fixed-ledger outlier check, not counterfactual replay, cluster sensitivity,
+trained walk-forward or parameter stability. The historical audit remains unchanged.
+
 Delivery priority: finish the original specification in verified vertical slices,
 without confusing completed infrastructure with a profitable strategy. Admission
 to paper/live remains subject to the original research and safety gates.

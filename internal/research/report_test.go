@@ -228,7 +228,7 @@ Generated at: 2026-06-12T14:00:00Z
 | Live trading allowed | false |
 | Candidate outcome reached | false |
 | Conservative costs included | true |
-| Blocking validation gaps | live_execution_not_implemented, risk_normalized_expectancy_missing_or_incomplete, regime_performance_missing_or_unverified, temporal_partition_unverified, candidate_outcome_not_reached, walk_forward_validation_missing |
+| Blocking validation gaps | live_execution_not_implemented, risk_normalized_expectancy_missing_or_incomplete, outlier_robustness_unverified, regime_performance_missing_or_unverified, temporal_partition_unverified, candidate_outcome_not_reached, walk_forward_validation_missing |
 
 ## Reasons
 

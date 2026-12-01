@@ -46,7 +46,7 @@ func TestPaperApprovalPolicyMappingAndConservativeBoundaries(t *testing.T) {
 			if p.ExpectancyUnit != research.ExpectancyUnitR {
 				t.Fatal("configured threshold lost its R unit")
 			}
-			if !p.Enabled || !p.RequireCosts || !p.RequireOutOfSample || !p.RequireWalkForward || !p.RequireRegimeAnalysis || p.MinTrades != c.Research.MinTrades || p.MaxDrawdownPct != c.Research.MaxDrawdownPct {
+			if !p.Enabled || !p.RequireCosts || !p.RequireOutlierRobustness || !p.RequireOutOfSample || !p.RequireWalkForward || !p.RequireRegimeAnalysis || p.MinTrades != c.Research.MinTrades || p.MaxDrawdownPct != c.Research.MaxDrawdownPct {
 				t.Fatalf("mapping mismatch: %+v", p)
 			}
 		})

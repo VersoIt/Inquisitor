@@ -29,6 +29,9 @@ func TestBacktestPersistsCrossBoundaryTradeOutsideTrainAndFoldScores(t *testing.
 		t.Fatal(err)
 	}
 	m := got.Result.Metrics
+	if p := m.OutlierRobustness; p == nil || p.Full.Trades != 2 || p.OutOfSample == nil || p.OutOfSample.Trades != 1 || p.OutOfSample.NetPnL != "1" {
+		t.Fatal("outlier evidence moved a purged train trade into OOS")
+	}
 	if !reflect.DeepEqual(recorder.result, got.Result) || recorder.run.RunID != run.RunID {
 		t.Fatal("recorded result differs from the returned partition report")
 	}

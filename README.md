@@ -82,6 +82,10 @@ Fixed-horizon results now [attribute outcomes to each entry's market regime](doc
 with reconciled trade counts, PnL/fees and descriptive performance statistics.
 Coverage alone no longer passes regime analysis; profitable regime edge is not implied.
 
+Configured research/PAPER now [rejects single-trade dependency](docs/research-outlier-robustness.md):
+the full ledger, required OOS and enabled test folds must remain net-profitable
+after removing their best net outcome. This is a fixed-ledger diagnostic, not a replay.
+
 ## Current Scope
 
 This repository has progressed from the Phase 1 market-data foundation through research and paper-validation lifecycle slices, and has started the Phase 7 risk boundary:

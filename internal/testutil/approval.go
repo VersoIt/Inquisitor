@@ -60,6 +60,9 @@ func PaperApproval(t testing.TB) ApprovalFixture {
 	result.Metrics.OutOfSampleFees = "0.5"
 	result.Metrics.WalkForwardNetPnL = "10"
 	result.Metrics.WalkForwardFees = "1"
+	result.Metrics.OutlierRobustness = &research.OutlierRobustness{Version: research.OutlierRobustnessVersion,
+		Full:        research.OutlierSample{Trades: 100, NetPnL: "10", TotalFees: "1", BestNetPnL: "1", BestFees: "0.01"},
+		OutOfSample: &research.OutlierSample{Trades: 50, NetPnL: "5", TotalFees: "0.5", BestNetPnL: "1", BestFees: "0.01"}}
 	// Explicit synthetic fixture, not a reconstruction of historical attribution.
 	result.Metrics.RegimePerformance = &research.RegimePerformance{Version: research.RegimePerformanceVersion, Groups: []research.RegimeResult{{Regime: regime.RegimeTrendUp, Trades: 100, Wins: 60, Losses: 40, GrossProfit: "20", GrossLoss: "10", NetPnL: "10", TotalFees: "1"}}}
 	run, err = research.FinalizeRun(run, result)
@@ -81,6 +84,7 @@ func PaperApproval(t testing.TB) ApprovalFixture {
 	grant := strategy.PaperApproval{ApprovalID: "approval_test_grant", ValidationID: validation.ValidationID, RunID: run.RunID, HypothesisName: h.Name, HypothesisVersion: h.Version, HypothesisSHA256: h.ContentSHA256, StrategyName: strategy.NameTrend, Exchange: "bybit", Category: "linear", Symbol: "BTCUSDT", Interval: "1", ReviewedBy: "test_operator", Reason: "Reviewed for paper validation", GrantedAt: now.Add(-10 * time.Minute)}
 	policy := research.ResultGatePolicy{Enabled: true, MinTrades: 100, MinProfitFactor: decimal.RequireFromString("1.15"), MinExpectancy: decimal.RequireFromString("0.05"), MaxDrawdownPct: 15, RequireCosts: true, RequireOutOfSample: true, RequireWalkForward: true, RequireRegimeAnalysis: true}
 	policy.ExpectancyUnit = research.ExpectancyUnitR
+	policy.RequireOutlierRobustness = true
 	f := ApprovalFixture{Grant: grant, Evidence: strategy.PaperApprovalEvidence{Hypothesis: h, Run: run, Result: result, Validation: validation}, Policy: policy, Now: now}
 	if err := strategy.CheckPaperApprovalEvidence(grant, f.Evidence, policy, now); err != nil {
 		t.Fatal(err)

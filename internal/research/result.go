@@ -21,6 +21,7 @@ const (
 
 type Metrics struct {
 	RegimePerformance *RegimePerformance `json:"regime_performance,omitempty"`
+	OutlierRobustness *OutlierRobustness `json:"outlier_robustness,omitempty"`
 
 	Trades                         int     `json:"trades"`
 	RegimeStates                   int     `json:"regime_states"`
@@ -136,11 +137,17 @@ func NewResult(input ResultInput) (Result, error) {
 		Reasons:     canonicalStrings(input.Reasons, strings.TrimSpace),
 		RecordedAt:  input.RecordedAt.UTC(),
 	}
-	result.Metrics.RegimePerformance = cloneRegimePerformance(input.Metrics.RegimePerformance)
 	if err := ValidateResult(result); err != nil {
 		return Result{}, err
 	}
+	result.Metrics = cloneMetrics(input.Metrics)
 	return result, nil
+}
+
+func cloneMetrics(m Metrics) Metrics {
+	m.RegimePerformance = cloneRegimePerformance(m.RegimePerformance)
+	m.OutlierRobustness = cloneOutlierRobustness(m.OutlierRobustness)
+	return m
 }
 
 func FinalizeRun(run Run, result Result) (Run, error) {
@@ -323,6 +330,7 @@ func validateMetrics(finalStatus Status, outcome Outcome, metrics Metrics) []str
 	}
 	problems = append(problems, validateTemporalMetrics(metrics)...)
 	problems = append(problems, validateRegimePerformance(metrics)...)
+	problems = append(problems, validateOutlierRobustness(metrics)...)
 	problems = append(problems, validateOptionalDecimalMetric("metrics.gross_profit", metrics.GrossProfit, true)...)
 	problems = append(problems, validateOptionalDecimalMetric("metrics.gross_loss", metrics.GrossLoss, true)...)
 	problems = append(problems, validateOptionalDecimalMetric("metrics.total_fees", metrics.TotalFees, true)...)

@@ -97,6 +97,9 @@ func ValidateApprovalRevocation(r ApprovalRevocation) error {
 }
 
 func ValidatePaperApprovalPolicy(p research.ResultGatePolicy) error {
+	if !p.RequireOutlierRobustness {
+		return fmt.Errorf("paper approval requires outlier robustness checks")
+	}
 	if err := research.ValidateResultGatePolicy(p); err != nil {
 		return err
 	}

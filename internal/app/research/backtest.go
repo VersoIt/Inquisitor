@@ -60,6 +60,7 @@ type BacktestSplit struct {
 
 type BacktestWalkForward struct {
 	RegimePerformance []domainresearch.RegimePerformance `json:",omitempty"`
+	OutlierRobustness []domainresearch.OutlierRobustness `json:",omitempty"`
 
 	Included    bool
 	Passed      bool
@@ -163,6 +164,11 @@ func (s *Service) BacktestRules(ctx context.Context, req BacktestRequest) (Backt
 		return BacktestResult{}, err
 	}
 	metrics := backtestMetrics(generation.Coverage, summary, split, walkForward, skipped)
+	outliers, err := domainresearch.SummarizeOutlierRobustness(ctx, trades, req.OutOfSampleStart)
+	if err != nil {
+		return BacktestResult{}, err
+	}
+	metrics.OutlierRobustness = &outliers
 	performance, err := domainresearch.SummarizeRegimePerformance(ctx, generation.RegimeTrades)
 	if err != nil {
 		return BacktestResult{}, err
@@ -179,6 +185,7 @@ func (s *Service) BacktestRules(ctx context.Context, req BacktestRequest) (Backt
 	}
 
 	reasons := append(generation.CoverageReasons,
+		"outlier_robustness:"+outliers.Version,
 		"regime_performance:"+performance.Version,
 		fmt.Sprintf("fixed_horizon_candles:%d", req.HoldingPeriodCandles),
 		fmt.Sprintf("trade_quantity:%s", req.Quantity.String()),
@@ -499,6 +506,16 @@ func summarizeBacktestWalkForward(ctx context.Context, initialEquity decimal.Dec
 		metrics.RegimePerformance = &performance
 		metrics.RegimeAnalysisIncluded = fold.Summary.Trades > 0
 		result.RegimePerformance = append(result.RegimePerformance, performance)
+		trades := make([]domainbacktest.RoundTrip, len(foldTrades[i]))
+		for j, sample := range foldTrades[i] {
+			trades[j] = sample.Trade
+		}
+		outliers, err := domainresearch.SummarizeOutlierRobustness(ctx, trades, time.Time{})
+		if err != nil {
+			return BacktestWalkForward{}, err
+		}
+		metrics.OutlierRobustness = &outliers
+		result.OutlierRobustness = append(result.OutlierRobustness, outliers)
 		evaluation, err := domainresearch.EvaluateMetricsGates(metrics, foldPolicy)
 		if err != nil {
 			return BacktestWalkForward{}, err

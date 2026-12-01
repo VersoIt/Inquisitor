@@ -85,18 +85,8 @@ func SummarizeRegimePerformance(ctx context.Context, trades []RegimeTrade) (Regi
 			return RegimePerformance{}, fmt.Errorf("trade[%d] requires a known entry regime", i)
 		}
 		t := sample.Trade
-		// Check scale before arithmetic or String, which could otherwise allocate
-		// arbitrarily large numbers for a malicious decimal exponent.
-		for _, v := range []decimal.Decimal{t.Entry.ExecutedPrice, t.Exit.ExecutedPrice, t.Entry.Quantity, t.Exit.Quantity, t.GrossPnL, t.NetPnL, t.Fees} {
-			if v.Exponent() < -128 || v.Exponent() > 128 || v.Coefficient().BitLen() > 2048 {
-				return RegimePerformance{}, fmt.Errorf("trade[%d] numeric bounds exceeded", i)
-			}
-		}
-		if err := backtest.ValidateRoundTrip(t); err != nil {
+		if err := validateOutcomeTrade(t); err != nil {
 			return RegimePerformance{}, fmt.Errorf("trade[%d]: %w", i, err)
-		}
-		if t.Entry.Time.IsZero() || t.Exit.Time.IsZero() || t.Exit.Time.Before(t.Entry.Time) {
-			return RegimePerformance{}, fmt.Errorf("trade[%d] has invalid entry/exit chronology", i)
 		}
 		g := groups[sample.EntryRegime]
 		if g == nil {

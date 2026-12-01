@@ -29,7 +29,8 @@ func (c Config) ResearchResultGatePolicy() (research.ResultGatePolicy, error) {
 		return research.ResultGatePolicy{}, err
 	}
 	p := research.ResultGatePolicy{Enabled: true, MinTrades: c.Research.MinTrades,
-		MinProfitFactor: pf, MinExpectancy: expectancy, ExpectancyUnit: research.ExpectancyUnitR, MaxDrawdownPct: c.Research.MaxDrawdownPct,
+		RequireOutlierRobustness: true,
+		MinProfitFactor:          pf, MinExpectancy: expectancy, ExpectancyUnit: research.ExpectancyUnitR, MaxDrawdownPct: c.Research.MaxDrawdownPct,
 		RequireOutOfSample: c.Research.RequireOutOfSample, RequireWalkForward: c.Research.RequireWalkForward,
 		RequireRegimeAnalysis: c.Research.RequireRegimeAnalysis, RequireCosts: true}
 	if err := research.ValidateResultGatePolicy(p); err != nil {
