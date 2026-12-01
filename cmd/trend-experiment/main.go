@@ -96,8 +96,20 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	if err := writeNewJSON(*reportPath, artifact); err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "%s: %s\nCandles: %d\nValidation: trades=%d net=%s PF=%s defined=%t marked_drawdown_pct=%s\nStress net=%s; buy/hold net=%s; cash net=0\nReasons: %s\nReport: %s\nPlan SHA256: %s\nData SHA256: %s\nSource SHA256: %s\n",
-		p.ID, report.Verdict, report.CandleCount, report.Validation.Summary.Trades, report.Validation.Summary.NetPnL.String(), report.Validation.Summary.ProfitFactor.String(), report.Validation.Summary.ProfitFactorDefined, report.Validation.MarkedDrawdownPct.String(), report.Stress.Summary.NetPnL.String(), report.BuyAndHold.NetPnL.String(), strings.Join(report.Reasons, ", "), *reportPath, report.PlanSHA256, report.CandlesSHA256, report.SourceSHA256)
+	if _, err := fmt.Fprintf(out, "%s: %s\nCandles: %d\nValidation: trades=%d net=%s PF=%s defined=%t marked_drawdown_pct=%s\nStress net=%s; buy/hold net=%s; cash net=0\nReasons: %s\nReport: %s\nPlan SHA256: %s\nData SHA256: %s\nSource SHA256: %s\n",
+		p.ID, report.Verdict, report.CandleCount, report.Validation.Summary.Trades, report.Validation.Summary.NetPnL.String(), report.Validation.Summary.ProfitFactor.String(), report.Validation.Summary.ProfitFactorDefined, report.Validation.MarkedDrawdownPct.String(), report.Stress.Summary.NetPnL.String(), report.BuyAndHold.NetPnL.String(), strings.Join(report.Reasons, ", "), *reportPath, report.PlanSHA256, report.CandlesSHA256, report.SourceSHA256); err != nil {
+		return err
+	}
+	if report.Validation.RiskReturns != nil {
+		r := report.Validation.RiskReturns
+		mean := r.ExpectancyR
+		if mean == "" {
+			mean = "undefined (no trades)"
+		}
+		if _, err := fmt.Fprintf(out, "Validation expectancy_R=%s; risk observations=%d/%d; rounding=%s. No paper/live approval.\n", mean, r.Trades, report.Validation.Summary.Trades, r.Version); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

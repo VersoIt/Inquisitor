@@ -71,6 +71,8 @@ pending inventory, not permission or money, and never sends an exchange request.
 Configured research/PAPER admission now [keeps R expectancy separate from money](docs/research-expectancy-gate.md).
 Currency-only or incomplete R evidence cannot pass `min_expectancy_r`; generic
 fixed-horizon runs remain INCONCLUSIVE until actual initial-risk data is available.
+New trend experiment reports now [capture entry-time risk and calculate R](docs/research-risk-returns.md)
+from verified modeled fills, without rewriting the frozen rejected experiment.
 
 ## Current Scope
 

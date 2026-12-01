@@ -21,6 +21,7 @@ type TrendExperimentTrade struct {
 	Stop, Target decimal.Decimal
 	ExitReason   string
 	Trade        backtest.RoundTrip
+	InitialRisk  *domain.InitialStopRisk `json:",omitempty"`
 }
 
 type TrendExperimentPeriod struct {
@@ -29,6 +30,7 @@ type TrendExperimentPeriod struct {
 	MarkedDrawdownPct     decimal.Decimal
 	NoTrade, SkippedEntry int
 	Trades                []TrendExperimentTrade
+	RiskReturns           *domain.RiskReturnSummary `json:",omitempty"`
 }
 
 type TrendExperimentReport struct {
@@ -141,6 +143,7 @@ type experimentPosition struct {
 	signalTime, entryTime            time.Time
 	entryMid, quantity, stop, target decimal.Decimal
 	index                            int
+	initialRisk                      domain.InitialStopRisk
 }
 
 func replayTrendPeriod(ctx context.Context, p domain.TrendExperimentPlan, candles []marketdata.Candle, start, end time.Time, costs backtest.CostModel, signalAt func(int) (strategy.Signal, error)) (TrendExperimentPeriod, error) {
@@ -182,7 +185,23 @@ func replayTrendPeriod(ctx context.Context, p domain.TrendExperimentPlan, candle
 					if !q.IsPositive() {
 						r.SkippedEntry++
 					} else {
-						position = &experimentPosition{signalTime: t.CreatedAt, entryTime: c.OpenTime, entryMid: c.Open, quantity: q, stop: t.StopLoss, target: t.TakeProfit, index: index}
+						entry, err := backtest.EvaluateFill(backtest.FillInput{Direction: backtest.DirectionLong, Role: backtest.FillRoleEntry, Time: c.OpenTime, MidPrice: c.Open, Quantity: q, Liquidity: backtest.LiquidityTaker, Costs: costs})
+						if err != nil {
+							return TrendExperimentPeriod{}, err
+						}
+						id, err := domain.ExperimentHash(struct {
+							Plan                domain.TrendExperimentPlan
+							Costs               backtest.CostModel
+							Start, End, EntryAt time.Time
+						}{p, costs, start, end, c.OpenTime})
+						if err != nil {
+							return TrendExperimentPeriod{}, err
+						}
+						initial, err := domain.NewInitialStopRisk(domain.InitialStopRiskInput{TradeID: "trend_risk_" + id, Direction: backtest.DirectionLong, EntryAt: entry.Time, EntryPrice: entry.ExecutedPrice, StopLoss: t.StopLoss, Quantity: q})
+						if err != nil {
+							return TrendExperimentPeriod{}, err
+						}
+						position = &experimentPosition{signalTime: t.CreatedAt, entryTime: c.OpenTime, entryMid: c.Open, quantity: q, stop: t.StopLoss, target: t.TakeProfit, index: index, initialRisk: initial}
 					}
 				}
 			}
@@ -208,7 +227,8 @@ func replayTrendPeriod(ctx context.Context, p domain.TrendExperimentPlan, candle
 			if err != nil {
 				return TrendExperimentPeriod{}, err
 			}
-			r.Trades = append(r.Trades, TrendExperimentTrade{SignalTime: pos.signalTime, Stop: pos.stop, Target: pos.target, ExitReason: exit.Reason, Trade: trade})
+			initial := pos.initialRisk
+			r.Trades = append(r.Trades, TrendExperimentTrade{SignalTime: pos.signalTime, Stop: pos.stop, Target: pos.target, ExitReason: exit.Reason, Trade: trade, InitialRisk: &initial})
 			equity = equity.Add(trade.NetPnL)
 			mark(equity)
 			position = nil
@@ -229,7 +249,19 @@ func replayTrendPeriod(ctx context.Context, p domain.TrendExperimentPlan, candle
 	}
 	var err error
 	r.Summary, err = backtest.SummarizeRoundTrips(p.InitialEquity, trades)
-	return r, err
+	if err != nil {
+		return TrendExperimentPeriod{}, err
+	}
+	samples, err := trendRiskSamples(ctx, r)
+	if err != nil {
+		return TrendExperimentPeriod{}, err
+	}
+	_, summary, err := domain.MetricsWithRiskReturns(ctx, domain.Metrics{Trades: r.Summary.Trades, NetPnL: r.Summary.NetPnL.String()}, samples)
+	if err != nil {
+		return TrendExperimentPeriod{}, err
+	}
+	r.RiskReturns = &summary
+	return r, nil
 }
 
 func assessTrendExperiment(r TrendExperimentReport) (string, []string) {

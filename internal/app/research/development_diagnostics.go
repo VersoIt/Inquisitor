@@ -50,6 +50,9 @@ func DiagnoseDevelopment(ctx context.Context, in DevelopmentDiagnosticInput) (De
 		return DevelopmentDiagnostics{}, fmt.Errorf("development diagnostic plan fingerprint mismatch")
 	}
 	p := in.Development
+	if err := validateTrendRiskReturns(ctx, p); err != nil {
+		return DevelopmentDiagnostics{}, err
+	}
 	if !p.Start.Equal(in.Plan.DevelopmentStart) || !p.End.Equal(in.Plan.ValidationStart) {
 		return DevelopmentDiagnostics{}, fmt.Errorf("diagnostics require exactly the development window")
 	}

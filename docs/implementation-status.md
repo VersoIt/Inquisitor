@@ -27,6 +27,13 @@ runs without initial-risk observations remain INCONCLUSIVE. Computing/verifying
 those observations and the other research issues remain open; the 72/128 baseline
 is unchanged because no entire partial roadmap item is finished by this fix.
 
+The next [R producer slice](research-risk-returns.md) captures modeled executed-entry
+stop risk before exit evaluation in new trend replays, verifies each closed trade,
+and automatically derives a conservatively rounded per-trade R mean with a ledger
+fingerprint. New artifacts are checked end-to-end; legacy artifacts are readable
+without retroactive risk invention. Generic fixed-horizon/paper risk sourcing and
+the remaining research requirements are still open; no whole audit row is reclassified.
+
 Delivery priority: finish the original specification in verified vertical slices,
 without confusing completed infrastructure with a profitable strategy. Admission
 to paper/live remains subject to the original research and safety gates.

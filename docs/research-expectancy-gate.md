@@ -1,5 +1,9 @@
 # Unit-Safe Research Expectancy Gate
 
+Follow-up: [captured initial risk and automatic R returns](research-risk-returns.md)
+now supplies a producer for new trend-experiment reports. The initial gate slice
+and its generic-engine limitations below are not claims of complete research approval.
+
 This slice fixes the currency/R threshold mismatch found in the
 [specification audit](spec-audit-2026-11-30.md). It does NOT complete the broader
 research validation, initial-risk producer or strategy approval lifecycle.

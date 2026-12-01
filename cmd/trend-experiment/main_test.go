@@ -3,7 +3,9 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,6 +19,62 @@ import (
 	"github.com/VersoIt/Inquisitor/internal/research"
 	"github.com/shopspring/decimal"
 )
+
+type experimentFailWriter struct {
+	calls, failAt int
+	err           error
+}
+
+func (w *experimentFailWriter) Write(p []byte) (int, error) {
+	w.calls++
+	if w.calls == w.failAt {
+		return 0, w.err
+	}
+	return len(p), nil
+}
+
+func TestExperimentOutputFailurePreservesCommittedRiskArtifact(t *testing.T) {
+	for _, failAt := range []int{1, 2} {
+		t.Run(map[int]string{1: "summary output", 2: "R output"}[failAt], func(t *testing.T) {
+			p := registeredPlan(t)
+			p.DataStart = time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)
+			p.DevelopmentStart = p.DataStart.Add(240 * time.Hour)
+			p.ValidationStart = p.DevelopmentStart.Add(24 * time.Hour)
+			p.ValidationEnd = p.ValidationStart.Add(80 * time.Hour)
+			dir := t.TempDir()
+			planPath, candlePath, reportPath := filepath.Join(dir, "plan.json"), filepath.Join(dir, "candles.json"), filepath.Join(dir, "report.json")
+			if err := writeNewJSON(planPath, p); err != nil {
+				t.Fatal(err)
+			}
+			if err := writeNewJSON(candlePath, fakeExperimentCandles(p, p.DataStart, p.ValidationEnd)); err != nil {
+				t.Fatal(err)
+			}
+			args := []string{"-plan", planPath, "-candles", candlePath, "-report", reportPath, "-source-root", filepath.Join("..", "..")}
+			failure := errors.New("output unavailable")
+			w := &experimentFailWriter{failAt: failAt, err: failure}
+			if err := run(context.Background(), args, w); !errors.Is(err, failure) || w.calls != failAt {
+				t.Fatal("output failure was swallowed", err)
+			}
+			before, err := os.ReadFile(reportPath)
+			if err != nil {
+				t.Fatal("committed report disappeared", err)
+			}
+			var artifact struct {
+				Report appresearch.TrendExperimentReport
+			}
+			if err := json.Unmarshal(before, &artifact); err != nil || artifact.Report.Validation.RiskReturns == nil {
+				t.Fatal("committed risk metadata is unavailable", err)
+			}
+			if err := run(context.Background(), args, io.Discard); err == nil {
+				t.Fatal("same-path retry overwrote evidence")
+			}
+			after, err := os.ReadFile(reportPath)
+			if err != nil || !bytes.Equal(before, after) {
+				t.Fatal("failed output or retry changed committed report")
+			}
+		})
+	}
+}
 
 func registeredPlan(t *testing.T) research.TrendExperimentPlan {
 	t.Helper()
@@ -124,6 +182,20 @@ func TestExperimentCommandRunsOfflineAndNeverOverwritesEvidence(t *testing.T) {
 	before, err := os.ReadFile(reportPath)
 	if err != nil {
 		t.Fatal(err)
+	}
+	var artifact struct {
+		Report appresearch.TrendExperimentReport
+	}
+	if err := json.Unmarshal(before, &artifact); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []appresearch.TrendExperimentPeriod{artifact.Report.Development, artifact.Report.Validation, artifact.Report.Stress} {
+		if p.RiskReturns == nil || p.RiskReturns.Trades != 0 || p.RiskReturns.ExpectancyR != "" || len(p.RiskReturns.LedgerSHA256) != 64 {
+			t.Fatal("empty period lost versioned R evidence or fabricated average")
+		}
+	}
+	if !strings.Contains(output.String(), "expectancy_R=undefined (no trades)") {
+		t.Fatal("CLI did not distinguish an absent mean from zero")
 	}
 	if err := run(context.Background(), args, &output); err == nil {
 		t.Fatal("existing report overwritten")
