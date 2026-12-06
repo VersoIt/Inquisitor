@@ -21,7 +21,7 @@ import (
 
 func TestWalkForwardFlagsRejectUnsafeInputBeforeConfigOrDatabase(t *testing.T) {
 	valid := []string{"-run-id", "source_run_001", "-train-bars", "200", "-test-bars", "100", "-holdings", "1,2,4"}
-	for _, extra := range [][]string{{"-train-bars", "0"}, {"-test-bars", "0"}, {"-holdings", "2,1"}, {"-holdings", "1,1"}, {"-holdings", "1,101"}, {"-holdings", "1"}, {"-min-train-trades", "201"}, {"-timeout", "0s"}, {"-timeout", "31m"}, {"-feature-lookback", "-1s"}, {"-quantity", "1e2147483647"}, {"-quantity", "NaN"}, {"-quantity", "0"}, {"-report-path", " "}, {"-report-path", "bad\x00.json"}, {"-unknown"}, {"positional"}} {
+	for _, extra := range [][]string{{"-train-bars", "0"}, {"-test-bars", "0"}, {"-holdings", "2,1"}, {"-holdings", "1,1"}, {"-holdings", "1,101"}, {"-holdings", "1"}, {"-min-train-trades", "201"}, {"-timeout", "0s"}, {"-timeout", "31m"}, {"-feature-lookback", "-1s"}, {"-quantity", "1e2147483647"}, {"-quantity", "NaN"}, {"-quantity", "0"}, {"-report-path", " "}, {"-report-path", "bad\x00.json"}, {"-diagnostic-id", "short"}, {"-diagnostic-id", "unsafe/id"}, {"-unknown"}, {"positional"}} {
 		args := append(append([]string(nil), valid...), extra...)
 		if _, err := parseOptions(args); err == nil {
 			t.Fatal("unsafe flags accepted", extra)
@@ -59,7 +59,7 @@ func TestWalkForwardCommandPreservesReadAndOutputErrors(t *testing.T) {
 
 func TestWalkForwardHelpDoesNotReadConfigOrDatabase(t *testing.T) {
 	var out bytes.Buffer
-	if err := run(context.Background(), []string{"-help"}, &out, io.Discard); err != nil || !strings.Contains(out.String(), "train-bars") || !strings.Contains(out.String(), "holdings") || !strings.Contains(out.String(), "report-path") {
+	if err := run(context.Background(), []string{"-help"}, &out, io.Discard); err != nil || !strings.Contains(out.String(), "train-bars") || !strings.Contains(out.String(), "holdings") || !strings.Contains(out.String(), "report-path") || !strings.Contains(out.String(), "diagnostic-id") {
 		t.Fatal("help unavailable", err)
 	}
 }

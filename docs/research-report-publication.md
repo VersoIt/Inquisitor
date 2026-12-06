@@ -56,6 +56,10 @@ saved artifact; inspect that path and any stderr receipt before retrying. This i
 not a transaction spanning the filesystem, stdout and stderr. It never writes
 `research_results`, updates the source run, changes approvals or places orders.
 
+When optional [diagnostic journaling](research-holding-journal.md) is also requested,
+its separate commit precedes file publication. A later file error does not undo
+that journal row; inspect the diagnostic ID/receipt rather than erasing evidence.
+
 The no-overwrite rule is enforced by this publisher, not by an immutable storage
 medium. A user with filesystem access can still modify/delete the file. The digest
 is an integrity fingerprint, not a signature, source-data archive or semantic
@@ -68,6 +72,6 @@ is not implemented. Trusted parent-directory ownership is required; this is not
 a sandbox against hostile directory replacement. The 128 MiB limit bounds stored
 bytes, not the JSON encoder's peak memory use.
 
-Durable trained-validation journals, strict report import/revalidation, complete
+Trusted trained-validation verdicts, strict report import/revalidation, complete
 dataset/code/config provenance and stability/approval integration remain open.
 The frozen rejected trend artifact and historical 72/128 audit are unchanged.

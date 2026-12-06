@@ -60,6 +60,11 @@ bounds, all train summaries, selected horizons, test trades/metrics, per-ledger
 SHA256 values, test checks, skipped/failed/unchecked counts and explicit limitations.
 Command output also records optional server-confirmed `SourceSnapshot` metadata
 after successful transaction completion; it is not a permanent dataset identifier.
+
+Optional [diagnostic journaling](research-holding-journal.md) records those exact
+report bytes in a separate append-only table only when `-diagnostic-id` is supplied.
+It commits after the read snapshot, before optional file/stdout output, and never
+updates research outcomes or permissions. Default evaluation remains read-only.
 Ledger hashes stream versioned entry-regime trade rows; the settings hash is not
 a hash of all source market data. Hashes are audit fingerprints, not signatures.
 
@@ -103,7 +108,7 @@ timeout is two minutes, maximum thirty. Work is capped at 100,000 source bars,
 Command reads now share one consistent transaction, but the source dataset is not
 archived for future replays. A later invocation can see newer committed data;
 snapshot metadata cannot replace complete code/data/config provenance. No
-persisted trained-validation journal, strict report import/revalidation,
+trusted trained-validation verdict journal, strict report import/revalidation,
 approval integration, strategy/stop parameter grid, neighborhood stability verdict,
 embargo, portfolio reservations or production-equivalent risk/exit replay is added.
 Initial-stop-risk observations are still absent in the fixed-horizon engine.

@@ -105,11 +105,7 @@ func (s *Service) EvaluateHoldingWalkForward(ctx context.Context, req HoldingWal
 	if err != nil {
 		return HoldingWalkForwardResult{}, err
 	}
-	fingerprint, err := domain.ExperimentHash(struct {
-		Version  string
-		Run      domain.Run
-		Settings HoldingWalkForwardRequest
-	}{domain.HoldingWalkForwardVersion, run, req})
+	fingerprint, err := holdingSettingsFingerprint(run, req)
 	if err != nil {
 		return HoldingWalkForwardResult{}, err
 	}
@@ -187,6 +183,14 @@ func (s *Service) EvaluateHoldingWalkForward(ctx context.Context, req HoldingWal
 	result.ParameterStability = &stability
 	result.AllTestGatesPassed = policy.Enabled && result.PassedWindows == len(windows)
 	return result, nil
+}
+
+func holdingSettingsFingerprint(run domain.Run, req HoldingWalkForwardRequest) (string, error) {
+	return domain.ExperimentHash(struct {
+		Version  string
+		Run      domain.Run
+		Settings HoldingWalkForwardRequest
+	}{domain.HoldingWalkForwardVersion, run, req})
 }
 
 func validateHoldingWalkForwardRequest(req HoldingWalkForwardRequest) error {

@@ -87,6 +87,14 @@ or delete published evidence. This stores a diagnostic artifact, not a persisted
 validation verdict or trusted import; approval integration and full provenance
 remain open, and the historical audit is unchanged.
 
+Optional [walk-forward diagnostic journaling](research-holding-journal.md) now
+persists exact report bytes with source/settings/hash identity and first-write
+timestamps in a separate append-only table. Idempotent/conflicting/concurrent
+writes and post-commit output failures are tested. This is an integrity-checked
+diagnostic archive, not semantic revalidation or trusted approval evidence;
+stability acceptance, full provenance and admission integration remain open.
+The historical 72/128 audit is not reclassified by this slice.
+
 Delivery priority: finish the original specification in verified vertical slices,
 without confusing completed infrastructure with a profitable strategy. Admission
 to paper/live remains subject to the original research and safety gates.

@@ -5,8 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"strconv"
-	"strings"
 
 	"github.com/VersoIt/Inquisitor/internal/hypothesis"
 	"github.com/VersoIt/Inquisitor/internal/marketdata"
@@ -61,8 +59,8 @@ func WithResearchReadSnapshot(ctx context.Context, db *sql.DB, visit func(Resear
 	if err := tx.QueryRowContext(ctx, "SELECT txid_current_snapshot()::text, transaction_timestamp(), current_setting('transaction_isolation'), current_setting('transaction_read_only')::boolean").Scan(&info.ID, &info.StartedAt, &info.Isolation, &info.ReadOnly); err != nil {
 		return research.SourceReadSnapshot{}, fmt.Errorf("pin research snapshot: %w", err)
 	}
-	if !validResearchSnapshotID(info.ID) || info.StartedAt.IsZero() || info.Isolation != "repeatable read" || !info.ReadOnly {
-		return research.SourceReadSnapshot{}, fmt.Errorf("invalid research snapshot metadata")
+	if err := research.ValidateSourceReadSnapshot(info); err != nil {
+		return research.SourceReadSnapshot{}, err
 	}
 	info.StartedAt = info.StartedAt.UTC()
 	reader := researchSnapshotDatabase{tx: tx}
@@ -84,31 +82,4 @@ func WithResearchReadSnapshot(ctx context.Context, db *sql.DB, visit func(Resear
 		return research.SourceReadSnapshot{}, fmt.Errorf("finish research snapshot: %w", err)
 	}
 	return info, nil
-}
-
-func validResearchSnapshotID(id string) bool {
-	if len(id) == 0 || len(id) > 65536 || strings.Trim(id, "0123456789:,") != "" {
-		return false
-	}
-	parts := strings.Split(id, ":")
-	if len(parts) != 3 {
-		return false
-	}
-	min, e1 := strconv.ParseUint(parts[0], 10, 64)
-	max, e2 := strconv.ParseUint(parts[1], 10, 64)
-	if e1 != nil || e2 != nil || min > max {
-		return false
-	}
-	if parts[2] == "" {
-		return true
-	}
-	var previous uint64
-	for i, raw := range strings.Split(parts[2], ",") {
-		xid, err := strconv.ParseUint(raw, 10, 64)
-		if err != nil || xid < min || xid >= max || i > 0 && xid <= previous {
-			return false
-		}
-		previous = xid
-	}
-	return true
 }

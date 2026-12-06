@@ -11,12 +11,14 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	appfeatures "github.com/VersoIt/Inquisitor/internal/app/features"
 	app "github.com/VersoIt/Inquisitor/internal/app/research"
 	"github.com/VersoIt/Inquisitor/internal/backtest"
+	"github.com/VersoIt/Inquisitor/internal/clock"
 	"github.com/VersoIt/Inquisitor/internal/hypothesis"
 	"github.com/VersoIt/Inquisitor/internal/marketdata"
 	"github.com/VersoIt/Inquisitor/internal/regime"
@@ -159,5 +161,78 @@ func TestSnapshotCommandUsesRealFeatureSourcesWithoutPoolFallback(t *testing.T) 
 	}
 	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM research_results").Scan(&results); err != nil || results != 0 {
 		t.Fatal("file publication wrote research results", results, err)
+	}
+	var diagnosticCount int
+	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM research_holding_diagnostics").Scan(&diagnosticCount); err != nil || diagnosticCount != 0 {
+		t.Fatal("default read-only command wrote diagnostic journal", diagnosticCount, err)
+	}
+	journal := postgres.NewHoldingDiagnosticRepository(db)
+	for _, stage := range []string{"success", "stdout_failure", "receipt_failure"} {
+		t.Run("journal_"+stage, func(t *testing.T) {
+			id := "journal_command_" + stage
+			path := filepath.Join(t.TempDir(), "report.json")
+			args := []string{"-config", filepath.Join("..", "..", "configs", "config.example.yaml"), "-run-id", r.RunID, "-train-bars", "2", "-test-bars", "2", "-holdings", "1,2", "-min-train-trades", "1", "-diagnostic-id", id, "-report-path", path}
+			var stdout, diagnostics bytes.Buffer
+			var out io.Writer = &stdout
+			var diag io.Writer = &diagnostics
+			if stage == "stdout_failure" {
+				out = failingWriter{}
+			}
+			if stage == "receipt_failure" {
+				diag = failingWriter{}
+			}
+			err := run(ctx, args, out, diag)
+			if stage == "success" && err != nil || stage != "success" && !errors.Is(err, io.ErrClosedPipe) {
+				t.Fatal("wrong journal command outcome", err)
+			}
+			stored, err := journal.GetHoldingDiagnostic(ctx, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw, err := os.ReadFile(path)
+			if err != nil || !bytes.Equal(raw, stored.ReportJSON) {
+				t.Fatal("journal and file bytes differ", err)
+			}
+			if stage != "stdout_failure" && !bytes.Equal(stdout.Bytes(), stored.ReportJSON) {
+				t.Fatal("journal and stdout differ")
+			}
+			if stage != "receipt_failure" && (!strings.Contains(diagnostics.String(), `id="`+id+`" inserted=true`) || !strings.Contains(diagnostics.String(), "sha256="+stored.ReportSHA256)) {
+				t.Fatal("missing committed journal receipt", diagnostics.String())
+			}
+			// Rerunning the evaluation produces a new snapshot, not an idempotent
+			// retry of the original bytes. It must not replace the first record.
+			args[len(args)-1] = filepath.Join(t.TempDir(), "retry.json")
+			var retryOut, retryDiag bytes.Buffer
+			if err := run(ctx, args, &retryOut, &retryDiag); !errors.Is(err, research.ErrHoldingDiagnosticConflict) || retryOut.Len() != 0 || retryDiag.Len() != 0 {
+				t.Fatal("new snapshot replaced committed evidence", err)
+			}
+			again, err := journal.GetHoldingDiagnostic(ctx, id)
+			if err != nil || !bytes.Equal(again.ReportJSON, stored.ReportJSON) || !again.RecordedAt.Equal(stored.RecordedAt) {
+				t.Fatal("conflict changed first record", err)
+			}
+		})
+	}
+	t.Run("journal_survives_file_failure_after_snapshot_commit", func(t *testing.T) {
+		failure := errors.New("file publication failed")
+		runner := &journalHoldingRunner{runner: newSnapshotHoldingRunner(db, appfeatures.DefaultServiceConfig()), journal: journal, id: "journal_file_failure", clock: clock.SystemClock{}}
+		publisher := reportPublishFunc(func(context.Context, string, func(io.Writer) error) (filesystem.ReportReceipt, error) {
+			return filesystem.ReportReceipt{}, failure
+		})
+		var stdout bytes.Buffer
+		_, err := executeWithReport(ctx, runner, app.HoldingWalkForwardRequest{RunID: r.RunID, TrainBars: 2, TestBars: 2, MinTrainTrades: 1, Holdings: []int{1, 2}, InitialEquity: decimal.NewFromInt(1000), Quantity: decimal.NewFromInt(1), Costs: costs}, &stdout, filepath.Join(t.TempDir(), "report.json"), publisher)
+		if !errors.Is(err, failure) || stdout.Len() != 0 || runner.receipt.DiagnosticID != runner.id {
+			t.Fatal("file error hid journal commit", runner.receipt, err)
+		}
+		stored, err := journal.GetHoldingDiagnostic(ctx, runner.id)
+		if err != nil || stored.ReportSHA256 != runner.receipt.ReportSHA256 {
+			t.Fatal("committed journal lost after file failure", err)
+		}
+	})
+	var sourceStatus string
+	if err := db.QueryRowContext(ctx, "SELECT status FROM research_runs WHERE run_id=$1", r.RunID).Scan(&sourceStatus); err != nil || sourceStatus != string(r.Status) {
+		t.Fatal("journal changed source lifecycle", sourceStatus, err)
+	}
+	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM research_results").Scan(&results); err != nil || results != 0 {
+		t.Fatal("journal created research decision", results, err)
 	}
 }
