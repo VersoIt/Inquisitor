@@ -20,6 +20,7 @@ const MaxHoldingDiagnosticBytes = 128 << 20
 
 var ErrHoldingDiagnosticConflict = errors.New("holding diagnostic ID already has different evidence")
 var ErrHoldingDiagnosticNotFound = errors.New("holding diagnostic not found")
+var ErrHoldingDiagnosticHashMismatch = errors.New("holding diagnostic does not match expected SHA256")
 
 // HoldingDiagnostic preserves exact report bytes. Envelope validation does not
 // revalidate strategy performance, data provenance or trading admission.
@@ -40,14 +41,25 @@ type HoldingDiagnosticReceipt struct {
 	Inserted     bool
 }
 
-type HoldingDiagnosticJournal interface {
-	RecordHoldingDiagnostic(context.Context, HoldingDiagnostic) (HoldingDiagnosticReceipt, error)
+type HoldingDiagnosticReader interface {
 	GetHoldingDiagnostic(context.Context, string) (HoldingDiagnostic, error)
+}
+
+type HoldingDiagnosticJournal interface {
+	HoldingDiagnosticReader
+	RecordHoldingDiagnostic(context.Context, HoldingDiagnostic) (HoldingDiagnosticReceipt, error)
 }
 
 func ValidateHoldingDiagnosticID(id string) error {
 	if !runIDPattern.MatchString(id) {
 		return fmt.Errorf("diagnostic ID must be 8-128 url-safe characters")
+	}
+	return nil
+}
+
+func ValidateHoldingDiagnosticSHA256(value string) error {
+	if !sha256HexPattern.MatchString(value) {
+		return fmt.Errorf("diagnostic SHA256 must be 64 lowercase hex characters")
 	}
 	return nil
 }

@@ -95,6 +95,13 @@ diagnostic archive, not semantic revalidation or trusted approval evidence;
 stability acceptance, full provenance and admission integration remain open.
 The historical 72/128 audit is not reclassified by this slice.
 
+The [read-only diagnostic recovery command](research-holding-journal-read.md) now
+loads a committed report by ID, verifies its envelope/hash and optional expected
+SHA256, and preserves original bytes in stdout or a new file without recalculation.
+Its narrow reader works with only journal SELECT access; source changes and later
+output failures cannot rewrite evidence. This does not add semantic revalidation,
+approval integration, a read-only HTTP API or whole-phase acceptance.
+
 Delivery priority: finish the original specification in verified vertical slices,
 without confusing completed infrastructure with a profitable strategy. Admission
 to paper/live remains subject to the original research and safety gates.

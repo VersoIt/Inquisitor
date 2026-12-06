@@ -67,7 +67,12 @@ transaction. Later file/stdout/receipt failure or cancellation does not delete a
 committed journal row. The CLI reports committed ID/hash/time when possible.
 A failed commit acknowledgement can be ambiguous: inspect the supplied ID before
 retrying; never infer that an error means no row exists. Repository lookup exposes
-the original bytes; an operator can also inspect metadata directly:
+the original bytes.
+
+Use the [read-only report command](research-holding-journal-read.md) to recover the
+original bytes by ID, optionally pinning the hash from a previous receipt. It
+does not rerun evaluation, require source-table permissions or create new rows.
+For database-level metadata inspection:
 
 ```sql
 SELECT diagnostic_id, source_run_id, report_sha256, recorded_at,

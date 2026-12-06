@@ -1,0 +1,171 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+	"time"
+
+	app "github.com/VersoIt/Inquisitor/internal/app/research"
+	"github.com/VersoIt/Inquisitor/internal/config"
+	"github.com/VersoIt/Inquisitor/internal/research"
+	"github.com/VersoIt/Inquisitor/internal/storage/filesystem"
+	"github.com/VersoIt/Inquisitor/internal/storage/postgres"
+)
+
+type options struct {
+	configPath, diagnosticID, expectedSHA256, reportPath string
+	timeout                                              time.Duration
+}
+
+func optionFlags(o *options) *flag.FlagSet {
+	f := flag.NewFlagSet("research-walk-forward-report", flag.ContinueOnError)
+	f.SetOutput(io.Discard)
+	f.StringVar(&o.configPath, "config", "configs/config.example.yaml", "config path")
+	f.StringVar(&o.diagnosticID, "diagnostic-id", "", "existing diagnostic journal ID; never recalculated")
+	f.StringVar(&o.expectedSHA256, "expected-sha256", "", "optional exact hash from a previous receipt; 64 lowercase hex characters")
+	f.StringVar(&o.reportPath, "report-path", "", "optional new file in an existing trusted directory; never overwritten")
+	f.DurationVar(&o.timeout, "timeout", 2*time.Minute, "cooperative read/output timeout, at most 30m")
+	return f
+}
+
+func parseOptions(args []string) (options, error) {
+	var o options
+	f := optionFlags(&o)
+	if err := f.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return options{}, flag.ErrHelp
+		}
+		return options{}, fmt.Errorf("invalid diagnostic report flags")
+	}
+	if f.NArg() != 0 || o.configPath == "" || o.configPath != strings.TrimSpace(o.configPath) || o.timeout <= 0 || o.timeout > 30*time.Minute {
+		return options{}, fmt.Errorf("diagnostic report requires config, bounded positive timeout and no positional arguments")
+	}
+	if err := research.ValidateHoldingDiagnosticID(o.diagnosticID); err != nil {
+		return options{}, err
+	}
+	pinRequested := false
+	f.Visit(func(f *flag.Flag) { pinRequested = pinRequested || f.Name == "expected-sha256" })
+	if pinRequested {
+		if err := research.ValidateHoldingDiagnosticSHA256(o.expectedSHA256); err != nil {
+			return options{}, err
+		}
+	}
+	if o.reportPath != strings.TrimSpace(o.reportPath) || strings.ContainsRune(o.reportPath, 0) {
+		return options{}, fmt.Errorf("report path must have no surrounding whitespace or NUL")
+	}
+	return o, nil
+}
+
+type reportPublisher interface {
+	WriteNew(context.Context, string, func(io.Writer) error) (filesystem.ReportReceipt, error)
+}
+
+type outputReceipts struct {
+	DiagnosticID string
+	SourceRunID  string
+	SHA256       string
+	RecordedAt   time.Time
+	File         filesystem.ReportReceipt
+}
+
+func execute(ctx context.Context, reader research.HoldingDiagnosticReader, o options, out io.Writer, publisher reportPublisher) (outputReceipts, error) {
+	if o.reportPath != "" && publisher == nil {
+		return outputReceipts{}, fmt.Errorf("report path requires a publisher")
+	}
+	d, err := app.LoadHoldingDiagnostic(ctx, reader, o.diagnosticID, o.expectedSHA256)
+	if err != nil {
+		return outputReceipts{}, err
+	}
+	receipts := outputReceipts{DiagnosticID: d.DiagnosticID, SourceRunID: d.SourceRunID, SHA256: d.ReportSHA256, RecordedAt: d.RecordedAt}
+	copyBytes := func(w io.Writer) error { return writeArchivedBytes(ctx, w, d.ReportJSON) }
+	if o.reportPath != "" {
+		receipts.File, err = publisher.WriteNew(ctx, o.reportPath, copyBytes)
+		if err != nil {
+			return receipts, err
+		}
+	}
+	return receipts, copyBytes(out)
+}
+
+func writeArchivedBytes(ctx context.Context, out io.Writer, raw []byte) error {
+	// Copy original bytes without re-encoding. Check cancellation between bounded
+	// writes; even a writer returning a short count without an error fails closed.
+	for len(raw) != 0 {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		chunk := raw[:min(len(raw), 32*1024)]
+		n, err := out.Write(chunk)
+		if err != nil {
+			return err
+		}
+		if n != len(chunk) {
+			return io.ErrShortWrite
+		}
+		raw = raw[len(chunk):]
+	}
+	return ctx.Err()
+}
+
+func run(ctx context.Context, args []string, out, diagnostics io.Writer) error {
+	o, err := parseOptions(args)
+	if err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			var help options
+			f := optionFlags(&help)
+			f.SetOutput(out)
+			f.PrintDefaults()
+			return nil
+		}
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, o.timeout)
+	defer cancel()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if o.reportPath != "" {
+		o.reportPath, err = filesystem.CheckReportDestination(o.reportPath)
+		if err != nil {
+			return err
+		}
+	}
+	cfg, err := config.Load(o.configPath)
+	if err != nil {
+		return fmt.Errorf("load diagnostic report configuration: %w", err)
+	}
+	db, err := postgres.Open(ctx, cfg.Database)
+	if err != nil {
+		return fmt.Errorf("connect diagnostic report database failed")
+	}
+	defer db.Close()
+	receipts, outputErr := execute(ctx, postgres.NewHoldingDiagnosticRepository(db), o, out, filesystem.NewReportStore(research.MaxHoldingDiagnosticBytes))
+	return errors.Join(outputErr, writeReceipts(diagnostics, receipts))
+}
+
+func writeReceipts(out io.Writer, r outputReceipts) error {
+	var loadErr, fileErr error
+	// Recovery receipts are attempted even after cancellation, so operators can
+	// identify a report that was loaded or published before the error.
+	if r.DiagnosticID != "" {
+		line := fmt.Sprintf("walk-forward diagnostic loaded: id=%q source_run=%q recorded_at=%s sha256=%s\n", r.DiagnosticID, r.SourceRunID, r.RecordedAt.Format(time.RFC3339Nano), r.SHA256)
+		loadErr = writeArchivedBytes(context.Background(), out, []byte(line))
+	}
+	if r.File.Path != "" {
+		line := fmt.Sprintf("walk-forward report saved: path=%q bytes=%d sha256=%s\n", r.File.Path, r.File.Bytes, r.File.SHA256)
+		fileErr = writeArchivedBytes(context.Background(), out, []byte(line))
+	}
+	return errors.Join(loadErr, fileErr)
+}
+
+func main() {
+	if err := run(context.Background(), os.Args[1:], os.Stdout, os.Stderr); err != nil {
+		fmt.Fprintln(os.Stderr, "research diagnostic report failed:", err)
+		os.Exit(1)
+	}
+}

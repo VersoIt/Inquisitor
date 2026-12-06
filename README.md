@@ -107,6 +107,10 @@ Explicit `-diagnostic-id` can now [record the same bytes in an append-only diagn
 after snapshot commit. Exact retries preserve first-write evidence; conflicting
 reuse fails. This never updates research outcomes or grants PAPER/LIVE authority.
 
+`cmd/research-walk-forward-report` now [recovers an archived report by ID](docs/research-holding-journal-read.md),
+preserving exact bytes and optionally pinning the original SHA256. It needs only
+journal SELECT access and never reruns a strategy or changes trading permissions.
+
 ## Current Scope
 
 This repository has progressed from the Phase 1 market-data foundation through research and paper-validation lifecycle slices, and has started the Phase 7 risk boundary:

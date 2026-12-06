@@ -65,6 +65,9 @@ Optional [diagnostic journaling](research-holding-journal.md) records those exac
 report bytes in a separate append-only table only when `-diagnostic-id` is supplied.
 It commits after the read snapshot, before optional file/stdout output, and never
 updates research outcomes or permissions. Default evaluation remains read-only.
+
+The separate [archived-report reader](research-holding-journal-read.md) recovers
+committed bytes by ID without recalculation, with optional expected-hash pinning.
 Ledger hashes stream versioned entry-regime trade rows; the settings hash is not
 a hash of all source market data. Hashes are audit fingerprints, not signatures.
 
