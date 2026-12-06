@@ -51,6 +51,8 @@ type HoldingWindowResult struct {
 }
 
 type HoldingWalkForwardResult struct {
+	SourceSnapshot *domain.SourceReadSnapshot `json:",omitempty"`
+
 	Version                                                        string
 	SourceRun                                                      domain.Run
 	Plan                                                           domain.HoldingWalkForwardPlan
@@ -117,7 +119,7 @@ func (s *Service) EvaluateHoldingWalkForward(ctx context.Context, req HoldingWal
 			"read-only diagnostic, not persisted research approval or permission to trade",
 			"fixed quantity and holding-horizon search, not production-equivalent risk/stop execution",
 			"each window starts flat with the same initial equity; test PnL sum is not compounded portfolio performance",
-			"database reads are not a frozen snapshot; ledger hashes are not complete code/data/config provenance",
+			"source snapshot consistency requires adapter metadata; ledger hashes are not complete code/data/config provenance",
 			"regime processing timestamps and feature provenance are not a general no-lookahead certification",
 			"runtime websocket/book health is assumed, not reconstructed historical evidence",
 			"later train windows may include earlier test history; this is rolling validation, not a permanent holdout",

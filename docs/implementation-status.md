@@ -65,6 +65,13 @@ It cannot rewrite the source or authorize trading. Frozen-source snapshots,
 persisted trained-validation evidence, broader strategy parameters and stability
 acceptance are still open; phase 5 and the historical audit remain partial.
 
+The [walk-forward snapshot adapter](research-read-snapshot.md) now pins hypotheses,
+runs, candles, regimes, trades and orderbooks to one read-only repeatable-read view
+for the entire command, including feature assembly. Concurrent updates are isolated;
+failed transaction completion emits no JSON report. This closes invocation-level
+read consistency, not durable source archiving or full provenance/stability/approval
+acceptance. Direct application callers without the adapter remain unattested.
+
 Delivery priority: finish the original specification in verified vertical slices,
 without confusing completed infrastructure with a profitable strategy. Admission
 to paper/live remains subject to the original research and safety gates.

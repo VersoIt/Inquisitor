@@ -15,7 +15,7 @@ import (
 )
 
 type CandleRepository struct {
-	db *sql.DB
+	db repositoryDatabase
 }
 
 func NewCandleRepository(db *sql.DB) *CandleRepository {

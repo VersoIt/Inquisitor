@@ -90,6 +90,10 @@ after removing their best net outcome. This is a fixed-ledger diagnostic, not a 
 Its bounded read-only report cannot grant trading permission or replace the
 remaining frozen-source, stability and persisted trained-validation requirements.
 
+That command now [pins all six research/feature sources to one read-only PostgreSQL snapshot](docs/research-read-snapshot.md),
+so updates during a replay cannot mix its input views. This is invocation-level
+consistency, not a permanent dataset archive or new trading authorization.
+
 ## Current Scope
 
 This repository has progressed from the Phase 1 market-data foundation through research and paper-validation lifecycle slices, and has started the Phase 7 risk boundary:

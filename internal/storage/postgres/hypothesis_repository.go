@@ -11,7 +11,7 @@ import (
 )
 
 type HypothesisRepository struct {
-	db *sql.DB
+	db repositoryDatabase
 }
 
 func NewHypothesisRepository(db *sql.DB) *HypothesisRepository {

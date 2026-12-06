@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -96,6 +97,35 @@ type holdingRunner interface {
 	EvaluateHoldingWalkForward(context.Context, app.HoldingWalkForwardRequest) (app.HoldingWalkForwardResult, error)
 }
 
+type snapshotHoldingRunner struct {
+	db        *sql.DB
+	newRunner func(postgres.ResearchReadSources) holdingRunner
+}
+
+func newSnapshotHoldingRunner(db *sql.DB, featuresConfig appfeatures.ServiceConfig) snapshotHoldingRunner {
+	return snapshotHoldingRunner{db: db, newRunner: func(sources postgres.ResearchReadSources) holdingRunner {
+		features := appfeatures.NewService(sources.Candles, sources.Trades, sources.Orderbooks, featuresConfig)
+		return app.NewService(sources.Hypotheses, sources.Runs, app.WithRegimeRepository(sources.Regimes), app.WithCandleRepository(sources.Candles), app.WithFeatureAssembler(features))
+	}}
+}
+
+func (r snapshotHoldingRunner) EvaluateHoldingWalkForward(ctx context.Context, req app.HoldingWalkForwardRequest) (app.HoldingWalkForwardResult, error) {
+	if r.newRunner == nil {
+		return app.HoldingWalkForwardResult{}, fmt.Errorf("snapshot runner requires source factory")
+	}
+	var report app.HoldingWalkForwardResult
+	info, err := postgres.WithResearchReadSnapshot(ctx, r.db, func(sources postgres.ResearchReadSources) error {
+		var evaluateErr error
+		report, evaluateErr = r.newRunner(sources).EvaluateHoldingWalkForward(ctx, req)
+		return evaluateErr
+	})
+	if err != nil {
+		return app.HoldingWalkForwardResult{}, err
+	}
+	report.SourceSnapshot = &info
+	return report, nil
+}
+
 func execute(ctx context.Context, runner holdingRunner, req app.HoldingWalkForwardRequest, out io.Writer) error {
 	report, err := runner.EvaluateHoldingWalkForward(ctx, req)
 	if err != nil {
@@ -143,12 +173,9 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		return fmt.Errorf("connect walk-forward database failed")
 	}
 	defer db.Close()
-	candles := postgres.NewCandleRepository(db)
 	featuresConfig := appfeatures.DefaultServiceConfig()
 	featuresConfig.DataQuality.MaxStaleness = time.Duration(cfg.MarketData.MaxDataStalenessMs) * time.Millisecond
-	features := appfeatures.NewService(candles, postgres.NewPublicTradeRepository(db), postgres.NewOrderbookSnapshotRepository(db), featuresConfig)
-	service := app.NewService(postgres.NewHypothesisRepository(db), postgres.NewResearchRunRepository(db), app.WithRegimeRepository(postgres.NewRegimeStateRepository(db)), app.WithCandleRepository(candles), app.WithFeatureAssembler(features))
-	return execute(ctx, service, app.HoldingWalkForwardRequest{RunID: o.runID, TrainBars: o.train, TestBars: o.test, MinTrainTrades: o.minTrades, Holdings: holdings, InitialEquity: initialEquity, Quantity: quantity, Costs: costs, FeatureLookback: o.lookback, CandleLimit: 1000, TradeLimit: 1000, SnapshotLimit: 100, TestGates: policy}, out)
+	return execute(ctx, newSnapshotHoldingRunner(db, featuresConfig), app.HoldingWalkForwardRequest{RunID: o.runID, TrainBars: o.train, TestBars: o.test, MinTrainTrades: o.minTrades, Holdings: holdings, InitialEquity: initialEquity, Quantity: quantity, Costs: costs, FeatureLookback: o.lookback, CandleLimit: 1000, TradeLimit: 1000, SnapshotLimit: 100, TestGates: policy}, out)
 }
 
 func main() {

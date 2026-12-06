@@ -10,7 +10,7 @@ import (
 )
 
 type RegimeStateRepository struct {
-	db *sql.DB
+	db repositoryDatabase
 }
 
 func NewRegimeStateRepository(db *sql.DB) *RegimeStateRepository {

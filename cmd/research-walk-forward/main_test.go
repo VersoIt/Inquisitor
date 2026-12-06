@@ -7,8 +7,11 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/DATA-DOG/go-sqlmock"
 	app "github.com/VersoIt/Inquisitor/internal/app/research"
+	"github.com/VersoIt/Inquisitor/internal/storage/postgres"
 )
 
 func TestWalkForwardFlagsRejectUnsafeInputBeforeConfigOrDatabase(t *testing.T) {
@@ -53,5 +56,73 @@ func TestWalkForwardHelpDoesNotReadConfigOrDatabase(t *testing.T) {
 	var out bytes.Buffer
 	if err := run(context.Background(), []string{"-help"}, &out); err != nil || !strings.Contains(out.String(), "train-bars") || !strings.Contains(out.String(), "holdings") {
 		t.Fatal("help unavailable", err)
+	}
+}
+
+type snapshotOutput func([]byte) (int, error)
+
+func (w snapshotOutput) Write(p []byte) (int, error) { return w(p) }
+
+func TestWalkForwardJSONIsEmittedOnlyAfterSnapshotCommit(t *testing.T) {
+	for _, stage := range []string{"success", "begin", "pin", "evaluation", "commit"} {
+		t.Run(stage, func(t *testing.T) {
+			db, mock, err := sqlmock.New()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			want := errors.New("snapshot pipeline failed")
+			begin := mock.ExpectBegin()
+			if stage == "begin" {
+				begin.WillReturnError(want)
+			} else {
+				pin := mock.ExpectQuery("SELECT txid_current_snapshot")
+				if stage == "pin" {
+					pin.WillReturnError(want)
+				} else {
+					pin.WillReturnRows(sqlmock.NewRows([]string{"id", "at", "isolation", "read_only"}).AddRow("10:12:10", time.Now(), "repeatable read", true))
+				}
+				switch stage {
+				case "pin", "evaluation":
+					mock.ExpectRollback()
+				case "commit":
+					mock.ExpectCommit().WillReturnError(want)
+				default:
+					mock.ExpectCommit()
+				}
+			}
+			calls := 0
+			runner := snapshotHoldingRunner{db: db, newRunner: func(sources postgres.ResearchReadSources) holdingRunner {
+				calls++
+				if sources.Candles == nil || sources.Trades == nil || sources.Orderbooks == nil || sources.Hypotheses == nil || sources.Runs == nil || sources.Regimes == nil {
+					t.Fatal("snapshot source missing")
+				}
+				if stage == "evaluation" {
+					return fakeHoldingRunner{err: want}
+				}
+				return fakeHoldingRunner{}
+			}}
+			var out bytes.Buffer
+			writer := snapshotOutput(func(p []byte) (int, error) {
+				if err := mock.ExpectationsWereMet(); err != nil {
+					t.Fatal("JSON written before transaction finalized", err)
+				}
+				return out.Write(p)
+			})
+			err = execute(context.Background(), runner, app.HoldingWalkForwardRequest{}, writer)
+			if stage == "success" {
+				if err != nil || !strings.Contains(out.String(), `"SourceSnapshot"`) || !strings.Contains(out.String(), `"read_only": true`) {
+					t.Fatal(out.String(), err)
+				}
+			} else if !errors.Is(err, want) || out.Len() != 0 {
+				t.Fatal("failed snapshot produced JSON", out.String(), err)
+			}
+			if (stage == "begin" || stage == "pin") && calls != 0 {
+				t.Fatal("evaluation started before pinning source")
+			}
+			if err := mock.ExpectationsWereMet(); err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }

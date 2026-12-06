@@ -14,7 +14,7 @@ import (
 )
 
 type PublicTradeRepository struct {
-	db *sql.DB
+	db repositoryDatabase
 }
 
 func NewPublicTradeRepository(db *sql.DB) *PublicTradeRepository {

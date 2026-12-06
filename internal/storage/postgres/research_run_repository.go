@@ -11,7 +11,7 @@ import (
 )
 
 type ResearchRunRepository struct {
-	db *sql.DB
+	db repositoryDatabase
 }
 
 func NewResearchRunRepository(db *sql.DB) *ResearchRunRepository {

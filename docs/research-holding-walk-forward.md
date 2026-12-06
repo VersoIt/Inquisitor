@@ -48,11 +48,18 @@ The legacy generator remains unchanged unless bounded mode is explicitly selecte
 Its ordinary fold purging and the new independent window generation are different
 contracts. Source row slices are copied before sorting, not mutated in place.
 
+The command now supplies every source and feature reader through one
+[read-only repeatable-read snapshot](research-read-snapshot.md), pinned before the
+source run is loaded. Direct application calls without that adapter do not assert
+the same database consistency.
+
 ## Output And Safety
 
 JSON stdout contains the source identity, frozen settings and their SHA256, window
 bounds, all train summaries, selected horizons, test trades/metrics, per-ledger
 SHA256 values, test checks, skipped/failed/unchecked counts and explicit limitations.
+Command output also records optional server-confirmed `SourceSnapshot` metadata
+after successful transaction completion; it is not a permanent dataset identifier.
 Ledger hashes stream versioned entry-regime trade rows; the settings hash is not
 a hash of all source market data. Hashes are audit fingerprints, not signatures.
 
@@ -85,9 +92,10 @@ timeout is two minutes, maximum thirty. Work is capped at 100,000 source bars,
 
 ## Remaining Work
 
-Database reads are not one frozen repeatable-read snapshot. Concurrent source
-updates can change a replay; this report cannot replace complete code/data/config
-provenance. No persisted trained-validation journal, immutable report import,
+Command reads now share one consistent transaction, but the source dataset is not
+archived for future replays. A later invocation can see newer committed data;
+snapshot metadata cannot replace complete code/data/config provenance. No
+persisted trained-validation journal, immutable report import,
 approval integration, strategy/stop parameter grid, neighborhood stability verdict,
 embargo, portfolio reservations or production-equivalent risk/exit replay is added.
 Initial-stop-risk observations are still absent in the fixed-horizon engine.

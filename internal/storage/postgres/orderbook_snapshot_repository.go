@@ -15,7 +15,7 @@ import (
 )
 
 type OrderbookSnapshotRepository struct {
-	db *sql.DB
+	db repositoryDatabase
 }
 
 func NewOrderbookSnapshotRepository(db *sql.DB) *OrderbookSnapshotRepository {

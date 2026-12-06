@@ -1,0 +1,110 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"path/filepath"
+	"testing"
+	"time"
+
+	appfeatures "github.com/VersoIt/Inquisitor/internal/app/features"
+	app "github.com/VersoIt/Inquisitor/internal/app/research"
+	"github.com/VersoIt/Inquisitor/internal/backtest"
+	"github.com/VersoIt/Inquisitor/internal/hypothesis"
+	"github.com/VersoIt/Inquisitor/internal/marketdata"
+	"github.com/VersoIt/Inquisitor/internal/regime"
+	"github.com/VersoIt/Inquisitor/internal/research"
+	"github.com/VersoIt/Inquisitor/internal/storage/postgres"
+	"github.com/VersoIt/Inquisitor/internal/testutil"
+	"github.com/shopspring/decimal"
+	"gopkg.in/yaml.v3"
+)
+
+func TestSnapshotCommandUsesRealFeatureSourcesWithoutPoolFallback(t *testing.T) {
+	db, _ := testutil.IsolatedPostgres(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if _, err := postgres.ApplyMigrations(ctx, db, filepath.Join("..", "..", "migrations")); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	spec := hypothesis.Hypothesis{Name: "snapshot_command", Version: "v1", Status: hypothesis.StatusDraft, Description: "Snapshot command fixture", Thesis: "Synthetic feature source test",
+		Market: hypothesis.MarketScope{Exchange: "bybit", Category: "linear", Symbols: []string{"BTCUSDT"}, Intervals: []string{"1"}}, Regime: hypothesis.RegimeScope{Allowed: []string{"RANGE"}, Blocked: []string{"NO_TRADE"}}, Direction: hypothesis.DirectionLong,
+		Signals: []hypothesis.SignalRule{{Name: "ma", Description: "Complete MA", Feature: "trend.ma20", Operator: ">", Value: "0"}}, Risk: hypothesis.RiskRules{MaxRiskPerTradePct: 0.25, MinConfidence: 70, RequireStopLoss: true}, Validation: hypothesis.ValidationRules{MinTrades: 100, RequireOutOfSample: true, RequireWalkForward: true, RequireRegimeAnalysis: true}, Costs: hypothesis.CostRules{IncludeFees: true, IncludeSpread: true, IncludeSlippage: true}}
+	raw, err := yaml.Marshal(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec, err = hypothesis.ParseYAML(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := hypothesis.NewRecord(spec, "snapshot-test.yaml", raw, at.Add(-time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := postgres.NewHypothesisRepository(db).UpsertHypotheses(ctx, []hypothesis.Record{h}); err != nil {
+		t.Fatal(err)
+	}
+	r, err := research.NewPlannedRun(research.PlanInput{RunID: "snapshot_command_run", HypothesisName: h.Name, HypothesisVersion: h.Version, HypothesisContentSHA256: h.ContentSHA256, Exchange: "bybit", Category: "linear", Symbols: []string{"BTCUSDT"}, Intervals: []string{"1"}, WindowStart: at.Add(-6 * time.Minute), WindowEnd: at, PlannedAt: at})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := postgres.NewResearchRunRepository(db).UpsertRuns(ctx, []research.Run{r}); err != nil {
+		t.Fatal(err)
+	}
+	var candles []marketdata.Candle
+	for i := 0; i < 306; i++ {
+		openAt := r.WindowStart.Add(time.Duration(i-300) * time.Minute)
+		candles = append(candles, marketdata.Candle{Exchange: "bybit", Category: "linear", Symbol: "BTCUSDT", Interval: "1", OpenTime: openAt, CloseTime: openAt.Add(time.Minute), Open: decimal.NewFromInt(100), High: decimal.NewFromInt(110), Low: decimal.NewFromInt(90), Close: decimal.NewFromInt(101).Add(decimal.NewFromInt(int64(i % 20)).Shift(-2)), Volume: decimal.NewFromInt(10), Turnover: decimal.NewFromInt(1000), IsClosed: true})
+	}
+	if _, err := postgres.NewCandleRepository(db).UpsertCandles(ctx, candles); err != nil {
+		t.Fatal(err)
+	}
+	var states []regime.State
+	var trades []marketdata.PublicTrade
+	var books []marketdata.OrderbookSnapshot
+	for i := 0; i < 6; i++ {
+		entry := r.WindowStart.Add(time.Duration(i) * time.Minute)
+		states = append(states, regime.State{Exchange: "bybit", Category: "linear", Symbol: "BTCUSDT", Interval: "1", OpenTime: entry.Add(-time.Minute), CloseTime: entry, CalculatedAt: entry, Regime: regime.RegimeRange, CandidateRegime: regime.RegimeRange, Confidence: 80, Reasons: []string{"synthetic"}})
+		trades = append(trades, marketdata.PublicTrade{Exchange: "bybit", Category: "linear", Symbol: "BTCUSDT", TradeID: fmt.Sprintf("snapshot_%d", i), Side: "Buy", Price: decimal.NewFromInt(100), Quantity: decimal.NewFromInt(1), TradeTime: entry.Add(-time.Millisecond), Sequence: int64(i + 1)})
+		books = append(books, marketdata.OrderbookSnapshot{Exchange: "bybit", Category: "linear", Symbol: "BTCUSDT", Depth: 1, Bids: []marketdata.OrderbookLevel{{Price: decimal.NewFromInt(99), Quantity: decimal.NewFromInt(1)}}, Asks: []marketdata.OrderbookLevel{{Price: decimal.NewFromInt(101), Quantity: decimal.NewFromInt(1)}}, BestBid: decimal.NewFromInt(99), BestAsk: decimal.NewFromInt(101), Spread: decimal.NewFromInt(2), SpreadBPS: decimal.NewFromInt(200), UpdateID: int64(i + 1), Sequence: int64(i + 1), ExchangeTime: entry.Add(-time.Millisecond), MatchingEngineTime: entry.Add(-time.Millisecond), CreatedAt: entry.Add(-time.Millisecond)})
+	}
+	if _, err := postgres.NewRegimeStateRepository(db).UpsertStates(ctx, states); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := postgres.NewPublicTradeRepository(db).InsertPublicTrades(ctx, trades); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := postgres.NewOrderbookSnapshotRepository(db).CreateOrderbookSnapshots(ctx, books); err != nil {
+		t.Fatal(err)
+	}
+	costs, err := backtest.NewCostModel(0, 0, 0, 0, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The pinned tx owns the only connection. Any accidentally pooled reader in
+	// the production feature/research wiring would block until the deadline.
+	db.SetMaxOpenConns(1)
+	var output bytes.Buffer
+	err = execute(ctx, newSnapshotHoldingRunner(db, appfeatures.DefaultServiceConfig()), app.HoldingWalkForwardRequest{RunID: r.RunID, TrainBars: 2, TestBars: 2, MinTrainTrades: 1, Holdings: []int{1, 2}, InitialEquity: decimal.NewFromInt(1000), Quantity: decimal.NewFromInt(1), Costs: costs}, &output)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var report app.HoldingWalkForwardResult
+	if err := json.Unmarshal(output.Bytes(), &report); err != nil {
+		t.Fatal(err)
+	}
+	if report.SourceSnapshot == nil || !report.SourceSnapshot.ReadOnly || report.SourceSnapshot.Isolation != "repeatable read" || len(report.Windows) != 2 || report.Windows[0].SelectedHolding == 0 || report.Windows[0].Test == nil || report.PaperTradingAllowed || report.LiveTradingAllowed {
+		t.Fatal("wrong snapshot report", report)
+	}
+	if db.Stats().InUse != 0 {
+		t.Fatal("snapshot connection still leased during JSON output")
+	}
+	var results int
+	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM research_results").Scan(&results); err != nil || results != 0 {
+		t.Fatal("diagnostic wrote research results", results, err)
+	}
+}
