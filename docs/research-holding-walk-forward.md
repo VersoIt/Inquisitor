@@ -77,6 +77,10 @@ isolated positive peaks and adjacent-window selection changes. This reuses train
 scores without additional reads or test searches. It is not a stability pass and
 does not change `AllTestGatesPassed` or any trading permission.
 
+A separate [predeclared holding-stability review](research-holding-review.md) now
+combines train-only unit-neighbor/selection-change checks with per-test decisions.
+It requires an explicit policy to pass and preserves the legacy test-only boolean.
+
 The test policy disables only the outer OOS/walk-forward requirements because a
 single test window cannot itself contain the outer validation process. Numeric,
 R, regime and outlier requirements remain intact. Missing R observations still
@@ -112,7 +116,7 @@ Command reads now share one consistent transaction, but the source dataset is no
 archived for future replays. A later invocation can see newer committed data;
 snapshot metadata cannot replace complete code/data/config provenance. No
 trusted trained-validation verdict journal, strict report import/revalidation,
-approval integration, strategy/stop parameter grid, neighborhood stability verdict,
+approval integration, broader strategy/stop grids and stability acceptance,
 embargo, portfolio reservations or production-equivalent risk/exit replay is added.
 Initial-stop-risk observations are still absent in the fixed-horizon engine.
 Runtime websocket/book health flags are assumed, not reconstructed historical data.

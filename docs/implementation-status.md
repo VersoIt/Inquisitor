@@ -102,6 +102,13 @@ Its narrow reader works with only journal SELECT access; source changes and late
 output failures cannot rewrite evidence. This does not add semantic revalidation,
 approval integration, a read-only HTTP API or whole-phase acceptance.
 
+Optional [predeclared holding-stability checks](research-holding-review.md) now
+require sampled unit neighbors, exact net-PnL retention, enough windows and a
+bounded adjacent-selection change rate. The frozen policy is fingerprinted before
+evaluation; `Validation` combines this train-only evidence with existing test-gate
+decisions and never treats missing policy/evidence as a pass. Broader stability,
+provenance and admission work remain open; the historical audit is unchanged.
+
 Delivery priority: finish the original specification in verified vertical slices,
 without confusing completed infrastructure with a profitable strategy. Admission
 to paper/live remains subject to the original research and safety gates.

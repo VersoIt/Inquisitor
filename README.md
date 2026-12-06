@@ -111,6 +111,10 @@ reuse fails. This never updates research outcomes or grants PAPER/LIVE authority
 preserving exact bytes and optionally pinning the original SHA256. It needs only
 journal SELECT access and never reruns a strategy or changes trading permissions.
 
+Explicit `-stability-policy` now [checks sampled holding neighbors and parameter changes](docs/research-holding-review.md)
+under frozen operator thresholds. New `Validation` distinguishes passed, failed
+and incomplete scoped checks without changing selection or granting approval.
+
 ## Current Scope
 
 This repository has progressed from the Phase 1 market-data foundation through research and paper-validation lifecycle slices, and has started the Phase 7 risk boundary:

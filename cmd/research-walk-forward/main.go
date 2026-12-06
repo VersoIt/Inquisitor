@@ -28,6 +28,7 @@ const maxWalkForwardReportBytes int64 = research.MaxHoldingDiagnosticBytes
 type options struct {
 	configPath, runID, holdings, quantity, reportPath string
 	diagnosticID                                      string
+	stabilityPolicyPath                               string
 	train, test, minTrades                            int
 	timeout, lookback                                 time.Duration
 }
@@ -39,6 +40,7 @@ func optionFlags(o *options) *flag.FlagSet {
 	f.StringVar(&o.runID, "run-id", "", "persisted source run; never updated")
 	f.StringVar(&o.reportPath, "report-path", "", "optional new JSON file in an existing trusted directory; never overwritten")
 	f.StringVar(&o.diagnosticID, "diagnostic-id", "", "optional append-only diagnostic journal ID; does not approve research")
+	f.StringVar(&o.stabilityPolicyPath, "stability-policy", "", "optional predeclared strict JSON holding-stability policy; no default pass")
 	f.IntVar(&o.train, "train-bars", 0, "rolling train width in source-interval bars")
 	f.IntVar(&o.test, "test-bars", 0, "adjacent test width in bars")
 	f.IntVar(&o.minTrades, "min-train-trades", 100, "minimum evaluated trades for train selection")
@@ -74,6 +76,9 @@ func parseOptions(args []string) (options, error) {
 		if err := research.ValidateHoldingDiagnosticID(o.diagnosticID); err != nil {
 			return options{}, err
 		}
+	}
+	if o.stabilityPolicyPath != strings.TrimSpace(o.stabilityPolicyPath) || strings.ContainsRune(o.stabilityPolicyPath, 0) {
+		return options{}, fmt.Errorf("stability policy path is invalid")
 	}
 	return o, nil
 }
@@ -212,11 +217,22 @@ func run(ctx context.Context, args []string, out, diagnostics io.Writer) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, o.timeout)
 	defer cancel()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if o.reportPath != "" {
 		o.reportPath, err = filesystem.CheckReportDestination(o.reportPath)
 		if err != nil {
 			return err
 		}
+	}
+	var stabilityPolicy *research.HoldingStabilityPolicy
+	if o.stabilityPolicyPath != "" {
+		loaded, err := loadStabilityPolicy(o.stabilityPolicyPath)
+		if err != nil {
+			return err
+		}
+		stabilityPolicy = &loaded
 	}
 	cfg, err := config.Load(o.configPath)
 	if err != nil {
@@ -249,7 +265,7 @@ func run(ctx context.Context, args []string, out, diagnostics io.Writer) error {
 		journaled = &journalHoldingRunner{runner: runner, journal: postgres.NewHoldingDiagnosticRepository(db), id: o.diagnosticID, clock: clock.SystemClock{}}
 		runner = journaled
 	}
-	receipt, executeErr := executeWithReport(ctx, runner, app.HoldingWalkForwardRequest{RunID: o.runID, TrainBars: o.train, TestBars: o.test, MinTrainTrades: o.minTrades, Holdings: holdings, InitialEquity: initialEquity, Quantity: quantity, Costs: costs, FeatureLookback: o.lookback, CandleLimit: 1000, TradeLimit: 1000, SnapshotLimit: 100, TestGates: policy}, out, o.reportPath, filesystem.NewReportStore(maxWalkForwardReportBytes))
+	receipt, executeErr := executeWithReport(ctx, runner, app.HoldingWalkForwardRequest{RunID: o.runID, TrainBars: o.train, TestBars: o.test, MinTrainTrades: o.minTrades, Holdings: holdings, InitialEquity: initialEquity, Quantity: quantity, Costs: costs, FeatureLookback: o.lookback, CandleLimit: 1000, TradeLimit: 1000, SnapshotLimit: 100, TestGates: policy, StabilityPolicy: stabilityPolicy}, out, o.reportPath, filesystem.NewReportStore(maxWalkForwardReportBytes))
 	var receiptErr error
 	if journaled != nil && journaled.receipt.DiagnosticID != "" {
 		d := journaled.receipt
@@ -260,6 +276,19 @@ func run(ctx context.Context, args []string, out, diagnostics io.Writer) error {
 		receiptErr = errors.Join(receiptErr, fileReceiptErr)
 	}
 	return errors.Join(executeErr, receiptErr)
+}
+
+func loadStabilityPolicy(path string) (research.HoldingStabilityPolicy, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return research.HoldingStabilityPolicy{}, fmt.Errorf("open stability policy: %w", err)
+	}
+	defer f.Close()
+	raw, err := io.ReadAll(io.LimitReader(f, research.MaxHoldingStabilityPolicyBytes+1))
+	if err != nil {
+		return research.HoldingStabilityPolicy{}, err
+	}
+	return research.ParseHoldingStabilityPolicy(raw)
 }
 
 func main() {

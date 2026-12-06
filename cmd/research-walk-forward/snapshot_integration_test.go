@@ -114,6 +114,9 @@ func TestSnapshotCommandUsesRealFeatureSourcesWithoutPoolFallback(t *testing.T) 
 	if report.ParameterStability == nil || report.ParameterStability.Version != research.HoldingParameterStabilityVersion || len(report.ParameterStability.Windows) != len(report.Windows) || report.ParameterStability.SelectedWindows != 2 {
 		t.Fatal("snapshot command omitted train sensitivity", report.ParameterStability)
 	}
+	if report.Validation == nil || report.Validation.Status != research.HoldingInconclusive || report.Validation.Stability != nil {
+		t.Fatal("missing policy or disabled gates claimed combined pass", report.Validation)
+	}
 	for i, window := range report.Windows {
 		if report.ParameterStability.Windows[i].SelectedHolding != window.SelectedHolding || report.ParameterStability.Windows[i].WindowIndex != window.Window.Index {
 			t.Fatal("snapshot sensitivity disagrees with actual train selection")
@@ -226,6 +229,50 @@ func TestSnapshotCommandUsesRealFeatureSourcesWithoutPoolFallback(t *testing.T) 
 		stored, err := journal.GetHoldingDiagnostic(ctx, runner.id)
 		if err != nil || stored.ReportSHA256 != runner.receipt.ReportSHA256 {
 			t.Fatal("committed journal lost after file failure", err)
+		}
+	})
+	t.Run("predeclared_policy_survives_journal_and_file", func(t *testing.T) {
+		dir := t.TempDir()
+		policyPath := filepath.Join(dir, "policy.json")
+		reportPath := filepath.Join(dir, "report.json")
+		policy := research.HoldingStabilityPolicy{Version: research.HoldingStabilityPolicyVersion, MinWindows: 2, MinNeighborRetentionPct: "50", MaxSelectionChangeBPS: 0}
+		raw, err := json.Marshal(policy)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(policyPath, raw, 0600); err != nil {
+			t.Fatal(err)
+		}
+		var stdout, diag bytes.Buffer
+		if err := run(ctx, []string{"-config", filepath.Join("..", "..", "configs", "config.example.yaml"), "-run-id", r.RunID, "-train-bars", "2", "-test-bars", "2", "-holdings", "1,2", "-min-train-trades", "1", "-stability-policy", policyPath, "-diagnostic-id", "journal_stability_policy", "-report-path", reportPath}, &stdout, &diag); err != nil {
+			t.Fatal(err)
+		}
+		stored, err := journal.GetHoldingDiagnostic(ctx, "journal_stability_policy")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var saved app.HoldingWalkForwardResult
+		if err := json.Unmarshal(stored.ReportJSON, &saved); err != nil || saved.Settings.StabilityPolicy == nil || *saved.Settings.StabilityPolicy != policy || saved.Validation == nil || saved.Validation.Stability == nil || saved.Validation.Stability.Policy != policy {
+			t.Fatal("policy not frozen in stored evidence", err)
+		}
+		// Both winners lie at the declared two-candidate grid edges, so the
+		// required +/-1 neighborhood cannot be certified from these sources.
+		if saved.Validation.Stability.Status != research.HoldingInconclusive || saved.Validation.Status != research.HoldingInconclusive || saved.PaperTradingAllowed || saved.LiveTradingAllowed {
+			t.Fatal("incomplete policy/R evidence claimed pass", saved.Validation)
+		}
+		if !bytes.Equal(stdout.Bytes(), stored.ReportJSON) {
+			t.Fatal("journal lost exact policy/report bytes")
+		}
+		file, err := os.ReadFile(reportPath)
+		if err != nil || !bytes.Equal(file, stored.ReportJSON) {
+			t.Fatal("file differs from policy journal", err)
+		}
+		if err := os.WriteFile(policyPath, []byte(`{}`), 0600); err != nil {
+			t.Fatal(err)
+		}
+		again, err := journal.GetHoldingDiagnostic(ctx, "journal_stability_policy")
+		if err != nil || !bytes.Equal(again.ReportJSON, stored.ReportJSON) {
+			t.Fatal("later policy-file edits changed archive", err)
 		}
 	})
 	var sourceStatus string

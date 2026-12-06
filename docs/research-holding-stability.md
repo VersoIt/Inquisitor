@@ -69,8 +69,9 @@ or old report files. It does not write research results or update source journal
 both trading-permission fields remain false even with passing tests and positive
 neighbors. One-sided, sparse or undersampled grids cannot establish full stability.
 
-Predeclared stability acceptance thresholds, broader strategy/stop parameter
-grids, durable dataset/code/config provenance, persisted trained-validation
-evidence and approval integration remain open. No arbitrary threshold is added to
-declare the strategy stable. The rejected frozen trend experiment is unchanged;
-this slice does not complete phase 5 or reclassify the historical 72/128 audit.
+Optional [predeclared unit-neighbor checks](research-holding-review.md) now consume
+these raw train scores under explicit operator thresholds and contribute to a
+separate `Validation` review. This descriptive report itself still declares no pass.
+Broader strategy/stop grids, full provenance, trusted trained-validation evidence
+and approval integration remain open. The rejected frozen trend experiment and
+historical 72/128 audit remain unchanged; phase 5 is not complete.

@@ -24,6 +24,7 @@ type HoldingWalkForwardRequest struct {
 	FeatureLookback                        time.Duration
 	CandleLimit, TradeLimit, SnapshotLimit int
 	TestGates                              domain.ResultGatePolicy
+	StabilityPolicy                        *domain.HoldingStabilityPolicy `json:",omitempty"`
 }
 
 type HoldingWalkForwardSample struct {
@@ -53,6 +54,7 @@ type HoldingWindowResult struct {
 type HoldingWalkForwardResult struct {
 	SourceSnapshot     *domain.SourceReadSnapshot        `json:",omitempty"`
 	ParameterStability *domain.HoldingParameterStability `json:",omitempty"`
+	Validation         *domain.HoldingWalkForwardReview  `json:",omitempty"`
 
 	Version                                                        string
 	SourceRun                                                      domain.Run
@@ -79,6 +81,10 @@ func (s *Service) EvaluateHoldingWalkForward(ctx context.Context, req HoldingWal
 		return HoldingWalkForwardResult{}, fmt.Errorf("holding walk-forward requires a research run repository")
 	}
 	req.Holdings = slices.Clone(req.Holdings)
+	if req.StabilityPolicy != nil {
+		policy := *req.StabilityPolicy
+		req.StabilityPolicy = &policy
+	}
 	if err := validateHoldingWalkForwardRequest(req); err != nil {
 		return HoldingWalkForwardResult{}, err
 	}
@@ -120,7 +126,7 @@ func (s *Service) EvaluateHoldingWalkForward(ctx context.Context, req HoldingWal
 			"regime processing timestamps and feature provenance are not a general no-lookahead certification",
 			"runtime websocket/book health is assumed, not reconstructed historical evidence",
 			"later train windows may include earlier test history; this is rolling validation, not a permanent holdout",
-			"train-only holding-grid sensitivity is descriptive; no full parameter-neighborhood stability acceptance or embargo is implemented",
+			"optional predeclared holding-neighborhood checks are scoped diagnostics, not full stability approval or embargo",
 		}}
 	var trainingEvidence []domain.HoldingWindowTraining
 	for _, window := range windows {
@@ -182,6 +188,28 @@ func (s *Service) EvaluateHoldingWalkForward(ctx context.Context, req HoldingWal
 	}
 	result.ParameterStability = &stability
 	result.AllTestGatesPassed = policy.Enabled && result.PassedWindows == len(windows)
+	var testStatuses []domain.HoldingReviewStatus
+	for _, w := range result.Windows {
+		status := domain.HoldingInconclusive
+		if policy.Enabled && w.Test != nil && w.Test.Coverage.Missing == 0 {
+			decision, err := domain.DecideResultFromGates(w.Test.Metrics, policy, w.TestGates)
+			if err != nil {
+				return HoldingWalkForwardResult{}, err
+			}
+			switch decision.Outcome {
+			case domain.OutcomeCandidate:
+				status = domain.HoldingChecksPassed
+			case domain.OutcomeRejected:
+				status = domain.HoldingChecksFailed
+			}
+		}
+		testStatuses = append(testStatuses, status)
+	}
+	review, err := domain.EvaluateHoldingWalkForwardReview(ctx, plan, trainingEvidence, req.StabilityPolicy, testStatuses)
+	if err != nil {
+		return HoldingWalkForwardResult{}, err
+	}
+	result.Validation = &review
 	return result, nil
 }
 
@@ -194,6 +222,11 @@ func holdingSettingsFingerprint(run domain.Run, req HoldingWalkForwardRequest) (
 }
 
 func validateHoldingWalkForwardRequest(req HoldingWalkForwardRequest) error {
+	if req.StabilityPolicy != nil {
+		if err := domain.ValidateHoldingStabilityPolicy(*req.StabilityPolicy); err != nil {
+			return err
+		}
+	}
 	if req.RunID == "" || req.RunID != strings.TrimSpace(req.RunID) || len(req.Holdings) < 2 || len(req.Holdings) > domain.MaxHoldingWalkForwardCandidates {
 		return fmt.Errorf("walk-forward requires run identity and bounded candidate set")
 	}

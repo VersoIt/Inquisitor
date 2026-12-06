@@ -15,6 +15,7 @@ import (
 
 	"github.com/DATA-DOG/go-sqlmock"
 	app "github.com/VersoIt/Inquisitor/internal/app/research"
+	"github.com/VersoIt/Inquisitor/internal/research"
 	"github.com/VersoIt/Inquisitor/internal/storage/filesystem"
 	"github.com/VersoIt/Inquisitor/internal/storage/postgres"
 )
@@ -59,8 +60,50 @@ func TestWalkForwardCommandPreservesReadAndOutputErrors(t *testing.T) {
 
 func TestWalkForwardHelpDoesNotReadConfigOrDatabase(t *testing.T) {
 	var out bytes.Buffer
-	if err := run(context.Background(), []string{"-help"}, &out, io.Discard); err != nil || !strings.Contains(out.String(), "train-bars") || !strings.Contains(out.String(), "holdings") || !strings.Contains(out.String(), "report-path") || !strings.Contains(out.String(), "diagnostic-id") {
+	if err := run(context.Background(), []string{"-help"}, &out, io.Discard); err != nil || !strings.Contains(out.String(), "train-bars") || !strings.Contains(out.String(), "holdings") || !strings.Contains(out.String(), "report-path") || !strings.Contains(out.String(), "diagnostic-id") || !strings.Contains(out.String(), "stability-policy") {
 		t.Fatal("help unavailable", err)
+	}
+}
+
+func TestStabilityPolicyIsStrictAndLoadedBeforeConfigOrDatabase(t *testing.T) {
+	dir := t.TempDir()
+	valid := `{"version":"unit-holding-stability-policy-v1","min_windows":2,"min_neighbor_retention_pct":"50","max_selection_change_bps":0}`
+	for _, tc := range []struct {
+		name, raw string
+		valid     bool
+	}{{"valid", valid, true}, {"empty", "", false}, {"partial", `{"version":"unit-holding-stability-policy-v1"}`, false}, {"duplicate", strings.Replace(valid, `"min_windows":2`, `"min_windows":2,"min_windows":3`, 1), false}, {"large", strings.Repeat("x", research.MaxHoldingStabilityPolicyBytes+1), false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(dir, tc.name+".json")
+			if err := os.WriteFile(path, []byte(tc.raw), 0600); err != nil {
+				t.Fatal(err)
+			}
+			got, err := loadStabilityPolicy(path)
+			if tc.valid {
+				if err != nil || got.Version != research.HoldingStabilityPolicyVersion || got.MaxSelectionChangeBPS != 0 {
+					t.Fatal(got, err)
+				}
+				return
+			}
+			if err == nil || got != (research.HoldingStabilityPolicy{}) {
+				t.Fatal("bad file became a policy", got, err)
+			}
+			var out bytes.Buffer
+			args := []string{"-config", "must-not-be-opened.yaml", "-run-id", "source_run_001", "-train-bars", "200", "-test-bars", "100", "-holdings", "1,2", "-stability-policy", path}
+			if err := run(context.Background(), args, &out, io.Discard); err == nil || strings.Contains(err.Error(), "configuration") || out.Len() != 0 {
+				t.Fatal("invalid policy reached config or output", err)
+			}
+		})
+	}
+	if _, err := loadStabilityPolicy(filepath.Join(dir, "missing.json")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	if _, err := loadStabilityPolicy(dir); err == nil {
+		t.Fatal("directory accepted as policy")
+	}
+	for _, path := range []string{" ", "bad\x00.json"} {
+		if _, err := parseOptions([]string{"-run-id", "source_run_001", "-train-bars", "200", "-test-bars", "100", "-holdings", "1,2", "-stability-policy", path}); err == nil {
+			t.Fatal("unsafe policy path accepted")
+		}
 	}
 }
 
