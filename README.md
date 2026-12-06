@@ -99,6 +99,10 @@ including neighboring outcomes, sparse-grid distances, isolated positive peaks
 and parameter changes across adjacent windows. This reuses existing train scores;
 it is not a stability acceptance gate and cannot authorize PAPER/LIVE trading.
 
+Optional `-report-path` now [publishes a complete walk-forward report to a new file](docs/research-report-publication.md)
+after snapshot commit, with no overwrite and an exact-byte SHA256 receipt on
+stderr. Stored diagnostics are not trusted imports or trading approvals.
+
 ## Current Scope
 
 This repository has progressed from the Phase 1 market-data foundation through research and paper-validation lifecycle slices, and has started the Phase 7 risk boundary:

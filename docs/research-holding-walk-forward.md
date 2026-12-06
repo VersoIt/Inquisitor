@@ -80,8 +80,10 @@ The application returns no partial report on read/cancellation failure, includin
 failure after earlier windows have completed. It never writes research results,
 changes the source run, grants/revokes approval, starts paper validation or creates
 orders. Both permission fields remain false even if all diagnostic test gates pass.
-The command constructs no execution adapter or result recorder. It outputs JSON
-only and cannot overwrite a frozen report file on its own.
+The command constructs no execution adapter or result recorder. Default output is
+JSON stdout only. Optional [report publication](research-report-publication.md)
+saves the same JSON to a new file after snapshot commit, without replacement,
+and records its byte count/SHA256 on stderr. Saved artifacts cannot grant approval.
 
 Example for an existing hourly source run covering 90 train days plus an exact
 multiple of 30 test days, with at least two test windows:
@@ -101,7 +103,7 @@ timeout is two minutes, maximum thirty. Work is capped at 100,000 source bars,
 Command reads now share one consistent transaction, but the source dataset is not
 archived for future replays. A later invocation can see newer committed data;
 snapshot metadata cannot replace complete code/data/config provenance. No
-persisted trained-validation journal, immutable report import,
+persisted trained-validation journal, strict report import/revalidation,
 approval integration, strategy/stop parameter grid, neighborhood stability verdict,
 embargo, portfolio reservations or production-equivalent risk/exit replay is added.
 Initial-stop-risk observations are still absent in the fixed-horizon engine.

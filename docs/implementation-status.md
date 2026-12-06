@@ -80,6 +80,13 @@ This is descriptive evidence, not full stability acceptance or a trading gate;
 broader parameters, persisted validation/provenance and approval integration remain
 open. No full phase-5 item or historical audit row is reclassified by this slice.
 
+The walk-forward CLI can now [publish a new diagnostic report file](research-report-publication.md)
+after snapshot commit, with atomic no-replace visibility, exact-byte SHA256 and
+explicit failure receipts. Concurrent writes and output failures do not replace
+or delete published evidence. This stores a diagnostic artifact, not a persisted
+validation verdict or trusted import; approval integration and full provenance
+remain open, and the historical audit is unchanged.
+
 Delivery priority: finish the original specification in verified vertical slices,
 without confusing completed infrastructure with a profitable strategy. Admission
 to paper/live remains subject to the original research and safety gates.

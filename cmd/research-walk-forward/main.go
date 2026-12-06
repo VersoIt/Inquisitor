@@ -18,14 +18,17 @@ import (
 	"github.com/VersoIt/Inquisitor/internal/backtest"
 	"github.com/VersoIt/Inquisitor/internal/config"
 	"github.com/VersoIt/Inquisitor/internal/research"
+	"github.com/VersoIt/Inquisitor/internal/storage/filesystem"
 	"github.com/VersoIt/Inquisitor/internal/storage/postgres"
 	"github.com/shopspring/decimal"
 )
 
+const maxWalkForwardReportBytes int64 = 128 << 20
+
 type options struct {
-	configPath, runID, holdings, quantity string
-	train, test, minTrades                int
-	timeout, lookback                     time.Duration
+	configPath, runID, holdings, quantity, reportPath string
+	train, test, minTrades                            int
+	timeout, lookback                                 time.Duration
 }
 
 func optionFlags(o *options) *flag.FlagSet {
@@ -33,6 +36,7 @@ func optionFlags(o *options) *flag.FlagSet {
 	f.SetOutput(io.Discard)
 	f.StringVar(&o.configPath, "config", "configs/config.example.yaml", "config path")
 	f.StringVar(&o.runID, "run-id", "", "persisted source run; never updated")
+	f.StringVar(&o.reportPath, "report-path", "", "optional new JSON file in an existing trusted directory; never overwritten")
 	f.IntVar(&o.train, "train-bars", 0, "rolling train width in source-interval bars")
 	f.IntVar(&o.test, "test-bars", 0, "adjacent test width in bars")
 	f.IntVar(&o.minTrades, "min-train-trades", 100, "minimum evaluated trades for train selection")
@@ -60,6 +64,9 @@ func parseOptions(args []string) (options, error) {
 	}
 	if _, err := parseQuantity(o.quantity); err != nil {
 		return options{}, err
+	}
+	if o.reportPath != strings.TrimSpace(o.reportPath) || strings.ContainsRune(o.reportPath, 0) {
+		return options{}, fmt.Errorf("report-path must have no surrounding whitespace or NUL")
 	}
 	return o, nil
 }
@@ -127,16 +134,44 @@ func (r snapshotHoldingRunner) EvaluateHoldingWalkForward(ctx context.Context, r
 }
 
 func execute(ctx context.Context, runner holdingRunner, req app.HoldingWalkForwardRequest, out io.Writer) error {
-	report, err := runner.EvaluateHoldingWalkForward(ctx, req)
-	if err != nil {
-		return err
-	}
-	encoder := json.NewEncoder(out)
-	encoder.SetIndent("", "  ")
-	return encoder.Encode(report)
+	_, err := executeWithReport(ctx, runner, req, out, "", nil)
+	return err
 }
 
-func run(ctx context.Context, args []string, out io.Writer) error {
+type reportPublisher interface {
+	WriteNew(context.Context, string, func(io.Writer) error) (filesystem.ReportReceipt, error)
+}
+
+func executeWithReport(ctx context.Context, runner holdingRunner, req app.HoldingWalkForwardRequest, out io.Writer, path string, publisher reportPublisher) (filesystem.ReportReceipt, error) {
+	if path != "" && publisher == nil {
+		return filesystem.ReportReceipt{}, fmt.Errorf("report path requires a publisher")
+	}
+	report, err := runner.EvaluateHoldingWalkForward(ctx, req)
+	if err != nil {
+		return filesystem.ReportReceipt{}, err
+	}
+	if err := ctx.Err(); err != nil {
+		return filesystem.ReportReceipt{}, err
+	}
+	encode := func(w io.Writer) error {
+		encoder := json.NewEncoder(w)
+		encoder.SetIndent("", "  ")
+		return encoder.Encode(report)
+	}
+	var receipt filesystem.ReportReceipt
+	if path != "" {
+		receipt, err = publisher.WriteNew(ctx, path, encode)
+		if err != nil {
+			return receipt, err
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return receipt, err
+	}
+	return receipt, encode(out)
+}
+
+func run(ctx context.Context, args []string, out, diagnostics io.Writer) error {
 	o, err := parseOptions(args)
 	if err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -150,6 +185,12 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, o.timeout)
 	defer cancel()
+	if o.reportPath != "" {
+		o.reportPath, err = filesystem.CheckReportDestination(o.reportPath)
+		if err != nil {
+			return err
+		}
+	}
 	cfg, err := config.Load(o.configPath)
 	if err != nil {
 		return fmt.Errorf("load walk-forward configuration: %w", err)
@@ -175,11 +216,16 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	defer db.Close()
 	featuresConfig := appfeatures.DefaultServiceConfig()
 	featuresConfig.DataQuality.MaxStaleness = time.Duration(cfg.MarketData.MaxDataStalenessMs) * time.Millisecond
-	return execute(ctx, newSnapshotHoldingRunner(db, featuresConfig), app.HoldingWalkForwardRequest{RunID: o.runID, TrainBars: o.train, TestBars: o.test, MinTrainTrades: o.minTrades, Holdings: holdings, InitialEquity: initialEquity, Quantity: quantity, Costs: costs, FeatureLookback: o.lookback, CandleLimit: 1000, TradeLimit: 1000, SnapshotLimit: 100, TestGates: policy}, out)
+	receipt, executeErr := executeWithReport(ctx, newSnapshotHoldingRunner(db, featuresConfig), app.HoldingWalkForwardRequest{RunID: o.runID, TrainBars: o.train, TestBars: o.test, MinTrainTrades: o.minTrades, Holdings: holdings, InitialEquity: initialEquity, Quantity: quantity, Costs: costs, FeatureLookback: o.lookback, CandleLimit: 1000, TradeLimit: 1000, SnapshotLimit: 100, TestGates: policy}, out, o.reportPath, filesystem.NewReportStore(maxWalkForwardReportBytes))
+	var receiptErr error
+	if receipt.Path != "" {
+		_, receiptErr = fmt.Fprintf(diagnostics, "walk-forward report saved: path=%q bytes=%d sha256=%s\n", receipt.Path, receipt.Bytes, receipt.SHA256)
+	}
+	return errors.Join(executeErr, receiptErr)
 }
 
 func main() {
-	if err := run(context.Background(), os.Args[1:], os.Stdout); err != nil {
+	if err := run(context.Background(), os.Args[1:], os.Stdout, os.Stderr); err != nil {
 		fmt.Fprintln(os.Stderr, "research walk-forward failed:", err)
 		os.Exit(1)
 	}

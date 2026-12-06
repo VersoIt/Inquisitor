@@ -3,8 +3,13 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -16,6 +21,7 @@ import (
 	"github.com/VersoIt/Inquisitor/internal/marketdata"
 	"github.com/VersoIt/Inquisitor/internal/regime"
 	"github.com/VersoIt/Inquisitor/internal/research"
+	"github.com/VersoIt/Inquisitor/internal/storage/filesystem"
 	"github.com/VersoIt/Inquisitor/internal/storage/postgres"
 	"github.com/VersoIt/Inquisitor/internal/testutil"
 	"github.com/shopspring/decimal"
@@ -23,8 +29,8 @@ import (
 )
 
 func TestSnapshotCommandUsesRealFeatureSourcesWithoutPoolFallback(t *testing.T) {
-	db, _ := testutil.IsolatedPostgres(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	db, dsn := testutil.IsolatedPostgres(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 	if _, err := postgres.ApplyMigrations(ctx, db, filepath.Join("..", "..", "migrations")); err != nil {
 		t.Fatal(err)
@@ -114,5 +120,44 @@ func TestSnapshotCommandUsesRealFeatureSourcesWithoutPoolFallback(t *testing.T) 
 	var results int
 	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM research_results").Scan(&results); err != nil || results != 0 {
 		t.Fatal("diagnostic wrote research results", results, err)
+	}
+
+	t.Setenv("DATABASE_DSN", dsn)
+	for _, stage := range []string{"success", "stdout_failure", "receipt_failure"} {
+		t.Run(stage, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "report.json")
+			var stdout, diagnostics bytes.Buffer
+			var out io.Writer = &stdout
+			var diag io.Writer = &diagnostics
+			if stage == "stdout_failure" {
+				out = failingWriter{}
+			}
+			if stage == "receipt_failure" {
+				diag = failingWriter{}
+			}
+			err := run(ctx, []string{"-config", filepath.Join("..", "..", "configs", "config.example.yaml"), "-run-id", r.RunID, "-train-bars", "2", "-test-bars", "2", "-holdings", "1,2", "-min-train-trades", "1", "-report-path", path}, out, diag)
+			if stage == "success" && err != nil || stage != "success" && !errors.Is(err, io.ErrClosedPipe) {
+				t.Fatal("wrong archived command outcome", err)
+			}
+			raw, readErr := os.ReadFile(path)
+			if readErr != nil {
+				t.Fatal("published report lost", readErr)
+			}
+			var saved app.HoldingWalkForwardResult
+			if err := json.Unmarshal(raw, &saved); err != nil || saved.SourceSnapshot == nil || saved.ParameterStability == nil || saved.SourceRun.RunID != r.RunID || saved.PaperTradingAllowed || saved.LiveTradingAllowed {
+				t.Fatal("saved report lost validation evidence or granted trading", err)
+			}
+			digest := sha256.Sum256(raw)
+			receipt := filesystem.ReportReceipt{Path: path, Bytes: int64(len(raw)), SHA256: hex.EncodeToString(digest[:])}
+			if stage != "stdout_failure" {
+				assertSavedWalkForwardReport(t, receipt, stdout.Bytes())
+			}
+			if stage != "receipt_failure" && diagnostics.String() != fmt.Sprintf("walk-forward report saved: path=%q bytes=%d sha256=%s\n", receipt.Path, receipt.Bytes, receipt.SHA256) {
+				t.Fatal("missing exact saved-report receipt", diagnostics.String())
+			}
+		})
+	}
+	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM research_results").Scan(&results); err != nil || results != 0 {
+		t.Fatal("file publication wrote research results", results, err)
 	}
 }
