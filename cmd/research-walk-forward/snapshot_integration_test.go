@@ -103,6 +103,14 @@ func TestSnapshotCommandUsesRealFeatureSourcesWithoutPoolFallback(t *testing.T) 
 	if db.Stats().InUse != 0 {
 		t.Fatal("snapshot connection still leased during JSON output")
 	}
+	if report.ParameterStability == nil || report.ParameterStability.Version != research.HoldingParameterStabilityVersion || len(report.ParameterStability.Windows) != len(report.Windows) || report.ParameterStability.SelectedWindows != 2 {
+		t.Fatal("snapshot command omitted train sensitivity", report.ParameterStability)
+	}
+	for i, window := range report.Windows {
+		if report.ParameterStability.Windows[i].SelectedHolding != window.SelectedHolding || report.ParameterStability.Windows[i].WindowIndex != window.Window.Index {
+			t.Fatal("snapshot sensitivity disagrees with actual train selection")
+		}
+	}
 	var results int
 	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM research_results").Scan(&results); err != nil || results != 0 {
 		t.Fatal("diagnostic wrote research results", results, err)

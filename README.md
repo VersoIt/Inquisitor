@@ -94,6 +94,11 @@ That command now [pins all six research/feature sources to one read-only Postgre
 so updates during a replay cannot mix its input views. This is invocation-level
 consistency, not a permanent dataset archive or new trading authorization.
 
+Walk-forward reports now [describe train-only holding-grid sensitivity](docs/research-holding-stability.md),
+including neighboring outcomes, sparse-grid distances, isolated positive peaks
+and parameter changes across adjacent windows. This reuses existing train scores;
+it is not a stability acceptance gate and cannot authorize PAPER/LIVE trading.
+
 ## Current Scope
 
 This repository has progressed from the Phase 1 market-data foundation through research and paper-validation lifecycle slices, and has started the Phase 7 risk boundary:

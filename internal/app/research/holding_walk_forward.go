@@ -51,7 +51,8 @@ type HoldingWindowResult struct {
 }
 
 type HoldingWalkForwardResult struct {
-	SourceSnapshot *domain.SourceReadSnapshot `json:",omitempty"`
+	SourceSnapshot     *domain.SourceReadSnapshot        `json:",omitempty"`
+	ParameterStability *domain.HoldingParameterStability `json:",omitempty"`
 
 	Version                                                        string
 	SourceRun                                                      domain.Run
@@ -123,8 +124,9 @@ func (s *Service) EvaluateHoldingWalkForward(ctx context.Context, req HoldingWal
 			"regime processing timestamps and feature provenance are not a general no-lookahead certification",
 			"runtime websocket/book health is assumed, not reconstructed historical evidence",
 			"later train windows may include earlier test history; this is rolling validation, not a permanent holdout",
-			"no full parameter-neighborhood stability acceptance or embargo is implemented",
+			"train-only holding-grid sensitivity is descriptive; no full parameter-neighborhood stability acceptance or embargo is implemented",
 		}}
+	var trainingEvidence []domain.HoldingWindowTraining
 	for _, window := range windows {
 		fold := HoldingWindowResult{Window: window}
 		var scores []domain.HoldingTrainScore
@@ -144,6 +146,7 @@ func (s *Service) EvaluateHoldingWalkForward(ctx context.Context, req HoldingWal
 		if err != nil {
 			return HoldingWalkForwardResult{}, err
 		}
+		trainingEvidence = append(trainingEvidence, domain.HoldingWindowTraining{WindowIndex: window.Index, Scores: scores})
 		fold.SelectedHolding = selected
 		if selected == 0 {
 			fold.Reason = "no_eligible_train_candidate"
@@ -177,6 +180,11 @@ func (s *Service) EvaluateHoldingWalkForward(ctx context.Context, req HoldingWal
 	if err := ctx.Err(); err != nil {
 		return HoldingWalkForwardResult{}, err
 	}
+	stability, err := domain.BuildHoldingParameterStability(ctx, plan, trainingEvidence)
+	if err != nil {
+		return HoldingWalkForwardResult{}, err
+	}
+	result.ParameterStability = &stability
 	result.AllTestGatesPassed = policy.Enabled && result.PassedWindows == len(windows)
 	return result, nil
 }

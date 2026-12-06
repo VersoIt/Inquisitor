@@ -89,6 +89,9 @@ func TestHoldingWalkForwardPostgresSourcesRemainReadOnly(t *testing.T) {
 	if len(got.Windows) != 2 || got.Windows[0].SelectedHolding != 2 || got.Windows[1].SelectedHolding != 1 || got.TestNetPnL.String() != "12" || got.PaperTradingAllowed || got.LiveTradingAllowed || got.AllTestGatesPassed {
 		t.Fatal("wrong diagnostic", got)
 	}
+	if got.ParameterStability == nil || got.ParameterStability.Version != research.HoldingParameterStabilityVersion || got.ParameterStability.SelectedWindows != 2 || got.ParameterStability.SelectionChanges != 1 || got.ParameterStability.ConsecutiveSelectedPairs != 1 {
+		t.Fatal("database-backed train sensitivity missing or inconsistent", got.ParameterStability)
+	}
 	var after string
 	if err := db.QueryRowContext(ctx, "SELECT row_to_json(r)::text FROM research_runs r WHERE run_id=$1", run.RunID).Scan(&after); err != nil {
 		t.Fatal(err)

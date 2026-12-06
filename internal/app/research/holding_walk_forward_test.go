@@ -2,6 +2,7 @@ package research_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"math"
 	"reflect"
@@ -87,6 +88,18 @@ func TestHoldingWalkForwardSelectsOnTrainThenResetsOnNextTest(t *testing.T) {
 	if len(f.candles.queries) != 6 {
 		t.Fatal("unexpected candidate/test evaluations", len(f.candles.queries))
 	}
+	sensitivity := got.ParameterStability
+	if sensitivity == nil || sensitivity.Version != research.HoldingParameterStabilityVersion || len(sensitivity.Windows) != 2 || sensitivity.SelectedWindows != 2 || sensitivity.NoSelectionWindows != 0 || sensitivity.ConsecutiveSelectedPairs != 1 || sensitivity.SelectionChanges != 1 || sensitivity.UnassessedTransitions != 0 || sensitivity.TwoSidedSampledWindows != 0 {
+		t.Fatal("missing or incorrect train sensitivity", sensitivity)
+	}
+	if !reflect.DeepEqual(sensitivity.Usage, []research.HoldingSelectionUsage{{HoldingCandles: 1, SelectedWindows: 1}, {HoldingCandles: 2, SelectedWindows: 1}}) {
+		t.Fatal("wrong selection usage", sensitivity.Usage)
+	}
+	for i, w := range sensitivity.Windows {
+		if w.SelectedHolding != got.Windows[i].SelectedHolding || w.Assessment != research.HoldingSensitivityOneSided {
+			t.Fatal("train diagnostics disagreed or endpoint called stable", w)
+		}
+	}
 	for i, q := range f.candles.queries {
 		starts := []time.Time{before.WindowStart, before.WindowStart, before.WindowStart.Add(2 * time.Minute), before.WindowStart.Add(2 * time.Minute), before.WindowStart.Add(2 * time.Minute), before.WindowStart.Add(4 * time.Minute)}
 		if !q.Start.Equal(starts[i]) || !q.End.Equal(q.Start.Add(2*time.Minute)) {
@@ -119,6 +132,9 @@ func TestHoldingSelectionCannotSeeChangedFutureOutcomes(t *testing.T) {
 			if !reflect.DeepEqual(baseline.Windows[0].Training, changed.Windows[0].Training) || baseline.Windows[0].SelectedHolding != changed.Windows[0].SelectedHolding || baseline.Windows[0].Test.LedgerSHA256 == changed.Windows[0].Test.LedgerSHA256 {
 				t.Fatal("future outcomes affected train selection or failed to affect test")
 			}
+			if !reflect.DeepEqual(baseline.ParameterStability.Windows[0], changed.ParameterStability.Windows[0]) {
+				t.Fatal("future test outcomes leaked into train sensitivity")
+			}
 		})
 	}
 }
@@ -133,10 +149,77 @@ func TestHoldingWalkForwardSkipsTestWhenNoTrainCandidateQualifies(t *testing.T) 
 	if err != nil || got.SkippedWindows != 2 || got.AllTestGatesPassed || len(f.candles.queries) != 4 {
 		t.Fatal(got, err)
 	}
+	if got.ParameterStability == nil || got.ParameterStability.NoSelectionWindows != 2 || got.ParameterStability.SelectedWindows != 0 || got.ParameterStability.UnassessedTransitions != 1 || got.ParameterStability.SelectionChanges != 0 {
+		t.Fatal("skipped train evidence disappeared or invented a switch", got.ParameterStability)
+	}
 	for _, w := range got.Windows {
 		if w.Test != nil || w.SelectedHolding != 0 || w.Reason != "no_eligible_train_candidate" {
 			t.Fatal("test was evaluated without a train selection")
 		}
+	}
+}
+
+func TestHoldingWalkForwardReportsIsolatedTrainPeakWithoutChangingTestGates(t *testing.T) {
+	f := newHoldingFixture(t)
+	f.run.WindowStart = f.run.WindowEnd.Add(-9 * time.Minute)
+	f.runs.runs[0] = f.run
+	f.req.TrainBars, f.req.TestBars, f.req.Holdings = 3, 3, []int{1, 2, 3}
+	f.regimes.statesByKey["BTCUSDT|1"] = nil
+	f.candles.candles = nil
+	for i, prices := range [][2]string{{"100", "101"}, {"100", "110"}, {"200", "99"}, {"100", "102"}, {"100", "103"}, {"100", "104"}, {"100", "105"}, {"100", "106"}, {"100", "107"}} {
+		entry := f.run.WindowStart.Add(time.Duration(i) * time.Minute)
+		f.regimes.statesByKey["BTCUSDT|1"] = append(f.regimes.statesByKey["BTCUSDT|1"], testRuleRegimeState(entry, regime.RegimeTrendUp, 80))
+		c := testBacktestCandle(entry, prices[0], prices[1])
+		c.High, c.Low = decimal.Max(c.Open, c.Close).Add(decimal.NewFromInt(1)), decimal.Min(c.Open, c.Close).Sub(decimal.NewFromInt(1))
+		f.candles.candles = append(f.candles.candles, c)
+	}
+	got, err := f.service.EvaluateHoldingWalkForward(context.Background(), f.req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ParameterStability == nil || len(got.ParameterStability.Windows) != 2 {
+		t.Fatal("missing train sensitivity")
+	}
+	w := got.ParameterStability.Windows[0]
+	if w.SelectedHolding != 2 || w.SelectedNetPnL != "10" || w.SelectedTrades != 1 || w.Assessment != research.HoldingSensitivityIsolated || w.Lower == nil || w.Upper == nil {
+		t.Fatal("isolated train peak hidden", w)
+	}
+	if w.Lower.NetPnL != "-90" || w.Upper.NetPnL != "-1" || w.Lower.RetainedNetPnLPct != "-900" || w.Upper.RetainedNetPnLPct != "-10" || !w.Lower.UnitStep || !w.Upper.UnitStep || got.ParameterStability.IsolatedPeakWindows != 1 {
+		t.Fatal("wrong neighboring train outcomes", w)
+	}
+	if len(f.candles.queries) != 8 || !got.AllTestGatesPassed || got.PaperTradingAllowed || got.LiveTradingAllowed || f.recorder.result.RunID != "" {
+		t.Fatal("descriptive sensitivity changed execution or permissions", got)
+	}
+}
+
+func TestHoldingParameterStabilityJSONIsOptionalForLegacyReports(t *testing.T) {
+	legacy, err := json.Marshal(app.HoldingWalkForwardResult{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(legacy, &fields); err != nil {
+		t.Fatal(err)
+	}
+	if _, exists := fields["ParameterStability"]; exists {
+		t.Fatal("empty legacy report invented sensitivity evidence")
+	}
+	var old app.HoldingWalkForwardResult
+	if err := json.Unmarshal(legacy, &old); err != nil || old.ParameterStability != nil {
+		t.Fatal("legacy decode invented evidence", err)
+	}
+	f := newHoldingFixture(t)
+	got, err := f.service.EvaluateHoldingWalkForward(context.Background(), f.req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded app.HoldingWalkForwardResult
+	if err := json.Unmarshal(raw, &decoded); err != nil || decoded.ParameterStability == nil || !reflect.DeepEqual(got.ParameterStability, decoded.ParameterStability) {
+		t.Fatal("sensitivity lost during command JSON roundtrip", err)
 	}
 }
 

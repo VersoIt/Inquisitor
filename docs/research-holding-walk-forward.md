@@ -63,6 +63,12 @@ after successful transaction completion; it is not a permanent dataset identifie
 Ledger hashes stream versioned entry-regime trade rows; the settings hash is not
 a hash of all source market data. Hashes are audit fingerprints, not signatures.
 
+New reports also include [train-only holding-grid sensitivity](research-holding-stability.md):
+neighbor counts/PnL, explicit grid distances, conservative retention ratios,
+isolated positive peaks and adjacent-window selection changes. This reuses train
+scores without additional reads or test searches. It is not a stability pass and
+does not change `AllTestGatesPassed` or any trading permission.
+
 The test policy disables only the outer OOS/walk-forward requirements because a
 single test window cannot itself contain the outer validation process. Numeric,
 R, regime and outlier requirements remain intact. Missing R observations still

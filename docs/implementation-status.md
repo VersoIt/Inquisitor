@@ -72,6 +72,14 @@ failed transaction completion emits no JSON report. This closes invocation-level
 read consistency, not durable source archiving or full provenance/stability/approval
 acceptance. Direct application callers without the adapter remain unattested.
 
+The [train-only holding-grid sensitivity report](research-holding-stability.md)
+now exposes neighboring train outcomes, sample counts, declared-grid distances,
+isolated positive peaks and selection changes between adjacent eligible windows.
+It reuses existing scores without additional test searches or database reads.
+This is descriptive evidence, not full stability acceptance or a trading gate;
+broader parameters, persisted validation/provenance and approval integration remain
+open. No full phase-5 item or historical audit row is reclassified by this slice.
+
 Delivery priority: finish the original specification in verified vertical slices,
 without confusing completed infrastructure with a profitable strategy. Admission
 to paper/live remains subject to the original research and safety gates.
