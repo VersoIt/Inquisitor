@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/url"
@@ -14,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	app "github.com/VersoIt/Inquisitor/internal/app/research"
 	"github.com/VersoIt/Inquisitor/internal/config"
 	"github.com/VersoIt/Inquisitor/internal/hypothesis"
 	"github.com/VersoIt/Inquisitor/internal/research"
@@ -73,6 +75,30 @@ func TestArchivedReportCommandWorksWithJournalOnlyReadPrivileges(t *testing.T) {
 	if _, err := journal.RecordHoldingDiagnostic(ctx, d); err != nil {
 		t.Fatal(err)
 	}
+	extra := make(map[string]research.HoldingDiagnostic)
+	for _, kind := range []string{"legacy", "forged"} {
+		var report app.HoldingWalkForwardResult
+		if err := json.Unmarshal(d.ReportJSON, &report); err != nil {
+			t.Fatal(err)
+		}
+		if kind == "legacy" {
+			report.Validation = nil
+		} else {
+			report.Validation.Status = research.HoldingChecksPassed
+		}
+		raw, err := json.Marshal(report)
+		if err != nil {
+			t.Fatal(err)
+		}
+		record, err := research.NewHoldingDiagnostic("archive_"+kind+"_001", raw, d.RecordedAt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := journal.RecordHoldingDiagnostic(ctx, record); err != nil {
+			t.Fatal(err)
+		}
+		extra[kind] = record
+	}
 	// Sources can evolve after capture. Export must retain the old bytes, not
 	// regenerate a report from this changed source or require its read privileges.
 	if _, err := db.ExecContext(ctx, `UPDATE research_runs SET notes_json='["changed after archive"]'::jsonb WHERE run_id=$1`, d.SourceRunID); err != nil {
@@ -101,10 +127,18 @@ func TestArchivedReportCommandWorksWithJournalOnlyReadPrivileges(t *testing.T) {
 		}
 	}
 	t.Setenv("DATABASE_DSN", readDSN)
-	for _, stage := range []string{"stdout_only", "file", "missing", "wrong_pin", "stdout_failure", "receipt_failure", "existing_file"} {
+	for _, stage := range []string{"stdout_only", "file", "missing", "wrong_pin", "stdout_failure", "receipt_failure", "existing_file", "verified", "verified_stdout_failure", "verification_legacy", "verification_forged"} {
 		t.Run(stage, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "recovered.json")
 			args := []string{"-config", filepath.Join("..", "..", "configs", "config.example.yaml"), "-diagnostic-id", d.DiagnosticID, "-expected-sha256", d.ReportSHA256}
+			if strings.HasPrefix(stage, "verification_") {
+				kind := strings.TrimPrefix(stage, "verification_")
+				record := extra[kind]
+				args[3], args[5] = record.DiagnosticID, record.ReportSHA256
+			}
+			if stage == "verified" || stage == "verified_stdout_failure" || strings.HasPrefix(stage, "verification_") {
+				args = append(args, "-verify-review")
+			}
 			if stage == "missing" {
 				args[3] = "archive_missing_001"
 			}
@@ -122,7 +156,7 @@ func TestArchivedReportCommandWorksWithJournalOnlyReadPrivileges(t *testing.T) {
 			var out, diag bytes.Buffer
 			var stdout io.Writer = &out
 			var diagnostics io.Writer = &diag
-			if stage == "stdout_failure" {
+			if stage == "stdout_failure" || stage == "verified_stdout_failure" {
 				stdout = writerFunc(func([]byte) (int, error) { return 0, io.ErrClosedPipe })
 			}
 			if stage == "receipt_failure" {
@@ -130,7 +164,7 @@ func TestArchivedReportCommandWorksWithJournalOnlyReadPrivileges(t *testing.T) {
 			}
 			err := run(ctx, args, stdout, diagnostics)
 			switch stage {
-			case "stdout_only", "file":
+			case "stdout_only", "file", "verified":
 				if err != nil || !bytes.Equal(out.Bytes(), d.ReportJSON) {
 					t.Fatal("export recomputed or changed bytes", err)
 				}
@@ -145,6 +179,10 @@ func TestArchivedReportCommandWorksWithJournalOnlyReadPrivileges(t *testing.T) {
 				if !errors.Is(err, want) || out.Len() != 0 || diag.Len() != 0 {
 					t.Fatal("failed export emitted evidence", err)
 				}
+			case "verification_legacy", "verification_forged":
+				if err == nil || out.Len() != 0 || diag.Len() != 0 {
+					t.Fatal("false review emitted verified evidence", err)
+				}
 			default:
 				if !errors.Is(err, io.ErrClosedPipe) {
 					t.Fatal("output failure hidden", err)
@@ -153,12 +191,17 @@ func TestArchivedReportCommandWorksWithJournalOnlyReadPrivileges(t *testing.T) {
 					t.Fatal("receipt failure changed report")
 				}
 			}
+			if stage == "verified" || stage == "verified_stdout_failure" {
+				if !strings.Contains(diag.String(), "review consistency verified:") || !strings.Contains(diag.String(), "review_status=INCONCLUSIVE") || !strings.Contains(diag.String(), "sha256="+d.ReportSHA256) {
+					t.Fatal("missing scoped verification receipt", diag.String())
+				}
+			}
 			if stage == "stdout_only" || stage == "file" || stage == "stdout_failure" {
 				if !strings.Contains(diag.String(), "diagnostic loaded:") || !strings.Contains(diag.String(), "sha256="+d.ReportSHA256) || !strings.Contains(diag.String(), "recorded_at="+d.RecordedAt.Format(time.RFC3339Nano)) {
 					t.Fatal("missing original-identity receipt", diag.String())
 				}
 			}
-			if stage == "file" || stage == "stdout_failure" || stage == "receipt_failure" {
+			if stage == "file" || stage == "stdout_failure" || stage == "receipt_failure" || stage == "verified" || stage == "verified_stdout_failure" {
 				raw, err := os.ReadFile(path)
 				if err != nil || !bytes.Equal(raw, d.ReportJSON) {
 					t.Fatal("recovered file lost exact bytes", err)
@@ -179,7 +222,7 @@ func TestArchivedReportCommandWorksWithJournalOnlyReadPrivileges(t *testing.T) {
 	if err := db.QueryRowContext(ctx, "SELECT row_to_json(r)::text FROM research_runs r WHERE run_id=$1", d.SourceRunID).Scan(&after); err != nil || before != after {
 		t.Fatal("export changed source run", err)
 	}
-	for table, expected := range map[string]int{"research_holding_diagnostics": 1, "research_results": 0, "paper_strategy_approvals": 0} {
+	for table, expected := range map[string]int{"research_holding_diagnostics": 3, "research_results": 0, "paper_strategy_approvals": 0} {
 		var count int
 		if err := db.QueryRowContext(ctx, "SELECT count(*) FROM "+table).Scan(&count); err != nil || count != expected {
 			t.Fatal("export changed lifecycle journals", table, count, err)

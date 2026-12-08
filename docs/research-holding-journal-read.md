@@ -66,3 +66,8 @@ research decision, grant PAPER/LIVE approval or place orders. Full provenance,
 semantic revalidation, stability acceptance and admission integration remain open.
 It does not complete phase 5 or the read-only HTTP API, reclassify the historical
 72/128 audit, or change the frozen rejected trend result.
+
+Optional [archived review consistency](research-holding-review-consistency.md)
+with `-verify-review` now rebuilds selection, gates and `Validation` from captured
+summaries/metrics before export. It does not replay market data or trade ledgers
+and must not be confused with full semantic validation or trading approval.

@@ -88,6 +88,10 @@ New reports can be stored in the existing diagnostic journal/file and recovered
 byte-for-byte; no new migration is needed. Integrity checks on archive read do not
 semantically reconstruct or endorse the new verdicts.
 
+An optional [consistency check](research-holding-review-consistency.md) can now
+rebuild this review from recorded summaries/metrics before export. It validates
+internal relationships, not the underlying market/trade evidence or approval.
+
 Both trading-permission fields remain false, including when every scoped check
 passes. No research outcome, approval or source status is updated. This does not
 close broader strategy/stop parameter grids, full provenance, semantic validation,

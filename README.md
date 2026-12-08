@@ -115,6 +115,11 @@ Explicit `-stability-policy` now [checks sampled holding neighbors and parameter
 under frozen operator thresholds. New `Validation` distinguishes passed, failed
 and incomplete scoped checks without changing selection or granting approval.
 
+Archived reports can now be checked with `-verify-review` for
+[internal review consistency](docs/research-holding-review-consistency.md),
+rebuilding selection/gates from captured summaries and metrics before export.
+This does not certify their data provenance or enable trading.
+
 ## Current Scope
 
 This repository has progressed from the Phase 1 market-data foundation through research and paper-validation lifecycle slices, and has started the Phase 7 risk boundary:

@@ -137,7 +137,9 @@ func holdingDiagnosticEnvelope(raw []byte) (string, string, error) {
 	var version, settings string
 	var run Run
 	var snapshot *SourceReadSnapshot
-	var stability *HoldingParameterStability
+	var stability *struct {
+		Version string `json:"version"`
+	}
 	var paper, live *bool
 	for _, field := range []struct {
 		name   string

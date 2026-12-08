@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,19 +14,73 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
+	app "github.com/VersoIt/Inquisitor/internal/app/research"
+	"github.com/VersoIt/Inquisitor/internal/backtest"
 	"github.com/VersoIt/Inquisitor/internal/research"
 	"github.com/VersoIt/Inquisitor/internal/storage/filesystem"
 	"github.com/VersoIt/Inquisitor/internal/storage/postgres"
 	"github.com/VersoIt/Inquisitor/internal/testutil"
+	"github.com/shopspring/decimal"
 )
 
 func archivedDiagnostic(t *testing.T) research.HoldingDiagnostic {
 	t.Helper()
 	f := testutil.PaperApproval(t)
-	// This is an archive-envelope fixture, not a performance/research approval.
-	raw, err := json.MarshalIndent(map[string]any{"Version": research.HoldingWalkForwardVersion, "SourceRun": f.Evidence.Run, "SettingsSHA256": strings.Repeat("b", 64), "SourceSnapshot": research.SourceReadSnapshot{Version: research.PostgresReadSnapshotVersion, ID: "10:15:11,13", StartedAt: f.Now, Isolation: "repeatable read", ReadOnly: true}, "ParameterStability": research.HoldingParameterStability{Version: research.HoldingParameterStabilityVersion}, "PaperTradingAllowed": false, "LiveTradingAllowed": false, "ArchiveTest": "\u0410\u0440\u0445\u0438\u0432"}, "", "   ")
+	// Synthetic no-selection report: internally consistent, but deliberately
+	// INCONCLUSIVE. It is not market replay or performance/approval evidence.
+	run := f.Evidence.Run
+	plan := research.HoldingWalkForwardPlan{Start: run.WindowStart, End: run.WindowEnd, Interval: "1", TrainBars: 480, TestBars: 480, MinTrainTrades: 1, Holdings: []int{1, 2}}
+	windows, err := research.HoldingWalkForwardWindows(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	costs, err := backtest.NewCostModel(0, 0, 0, 0, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings := app.HoldingWalkForwardRequest{RunID: run.RunID, TrainBars: 480, TestBars: 480, MinTrainTrades: 1, Holdings: []int{1, 2}, InitialEquity: decimal.NewFromInt(1000), Quantity: decimal.NewFromInt(1), Costs: costs, FeatureLookback: time.Hour}
+	fingerprint, err := research.ExperimentHash(struct {
+		Version  string
+		Run      research.Run
+		Settings app.HoldingWalkForwardRequest
+	}{research.HoldingWalkForwardVersion, run, settings})
+	if err != nil {
+		t.Fatal(err)
+	}
+	summary, err := backtest.SummarizeRoundTrips(settings.InitialEquity, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	regimes, err := research.SummarizeRegimePerformance(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	outliers, err := research.SummarizeOutlierRobustness(context.Background(), nil, time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	metrics := research.Metrics{RegimeStates: 480, ExpectedRegimeStates: 480, RegimeCoveragePct: 100, GrossProfit: "0", GrossLoss: "0", TotalFees: "0", NetPnL: "0", Expectancy: "0", ProfitFactor: "0", InitialEquity: "1000", FinalEquity: "1000", RegimePerformance: &regimes, OutlierRobustness: &outliers}
+	ledger := sha256.Sum256([]byte(research.HoldingWalkForwardVersion + "\n" + app.BoundedWindowVersion + "\n"))
+	report := app.HoldingWalkForwardResult{Version: research.HoldingWalkForwardVersion, SourceRun: run, Plan: plan, Settings: settings, SettingsSHA256: fingerprint, SkippedWindows: len(windows), SourceSnapshot: &research.SourceReadSnapshot{Version: research.PostgresReadSnapshotVersion, ID: "10:15:11,13", StartedAt: f.Now, Isolation: "repeatable read", ReadOnly: true}, Limitations: []string{"Synthetic archived fixture: \u0410\u0440\u0445\u0438\u0432"}}
+	var training []research.HoldingWindowTraining
+	for _, w := range windows {
+		sample := app.HoldingWalkForwardSample{Start: w.TrainStart, End: w.TrainEnd, Coverage: app.RegimeCoverage{Expected: 480, Observed: 480, Percent: 100, Pairs: 1}, Summary: summary, Metrics: metrics, LedgerSHA256: hex.EncodeToString(ledger[:])}
+		report.Windows = append(report.Windows, app.HoldingWindowResult{Window: w, Training: []app.HoldingTrainingResult{{HoldingCandles: 1, Sample: sample}, {HoldingCandles: 2, Sample: sample}}, Reason: "no_eligible_train_candidate"})
+		training = append(training, research.HoldingWindowTraining{WindowIndex: w.Index, Scores: []research.HoldingTrainScore{{HoldingCandles: 1, NetPnL: "0"}, {HoldingCandles: 2, NetPnL: "0"}}})
+	}
+	sensitivity, err := research.BuildHoldingParameterStability(context.Background(), plan, training)
+	if err != nil {
+		t.Fatal(err)
+	}
+	review, err := research.EvaluateHoldingWalkForwardReview(context.Background(), plan, training, nil, []research.HoldingReviewStatus{research.HoldingInconclusive, research.HoldingInconclusive})
+	if err != nil {
+		t.Fatal(err)
+	}
+	report.ParameterStability, report.Validation = &sensitivity, &review
+	raw, err := json.MarshalIndent(report, "", "   ")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,6 +90,71 @@ func archivedDiagnostic(t *testing.T) research.HoldingDiagnostic {
 		t.Fatal(err)
 	}
 	return d
+}
+
+func TestOptionalReviewVerificationFailsBeforeOutputAndRetainsScopedReceipts(t *testing.T) {
+	for _, stage := range []string{"verified", "forged_review", "legacy_review", "stdout_failure", "publisher_failure"} {
+		t.Run(stage, func(t *testing.T) {
+			d := archivedDiagnostic(t)
+			if stage == "forged_review" || stage == "legacy_review" {
+				var r app.HoldingWalkForwardResult
+				if err := json.Unmarshal(d.ReportJSON, &r); err != nil {
+					t.Fatal(err)
+				}
+				if stage == "legacy_review" {
+					r.Validation = nil
+				} else {
+					r.Validation.Status = research.HoldingChecksPassed
+				}
+				raw, err := json.Marshal(r)
+				if err != nil {
+					t.Fatal(err)
+				}
+				d, err = research.NewHoldingDiagnostic(d.DiagnosticID, raw, d.RecordedAt)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			reader := readerFunc(func(context.Context, string) (research.HoldingDiagnostic, error) { return d, nil })
+			var out bytes.Buffer
+			var writer io.Writer = &out
+			if stage == "stdout_failure" {
+				writer = writerFunc(func([]byte) (int, error) { return 0, io.ErrClosedPipe })
+			}
+			o := options{diagnosticID: d.DiagnosticID, verifyReview: true}
+			var publisher reportPublisher
+			if stage == "publisher_failure" {
+				o.reportPath = filepath.Join(t.TempDir(), "report.json")
+				publisher = publishFunc(func(context.Context, string, func(io.Writer) error) (filesystem.ReportReceipt, error) {
+					return filesystem.ReportReceipt{}, io.ErrClosedPipe
+				})
+			}
+			r, err := execute(context.Background(), reader, o, writer, publisher)
+			if stage == "forged_review" || stage == "legacy_review" {
+				if err == nil || out.Len() != 0 || !reflect.DeepEqual(r, outputReceipts{}) {
+					t.Fatal("false review emitted output or proof", r, err)
+				}
+				return
+			}
+			if stage == "verified" {
+				if err != nil || !bytes.Equal(out.Bytes(), d.ReportJSON) {
+					t.Fatal(err)
+				}
+			} else if !errors.Is(err, io.ErrClosedPipe) {
+				t.Fatal(err)
+			}
+			if r.Review == nil || r.Review.ReportSHA256 != d.ReportSHA256 || r.Review.ReviewStatus != research.HoldingInconclusive {
+				t.Fatal("verification became a pass or lost identity", r.Review)
+			}
+			var diag bytes.Buffer
+			if err := writeReceipts(&diag, r); err != nil || !strings.Contains(diag.String(), "review consistency verified:") || !strings.Contains(diag.String(), "review_status=INCONCLUSIVE") {
+				t.Fatal(diag.String(), err)
+			}
+		})
+	}
+	if o, err := parseOptions([]string{"-diagnostic-id", "archive_report_001", "-verify-review"}); err != nil || !o.verifyReview {
+		t.Fatal(o, err)
+	}
 }
 
 type readerFunc func(context.Context, string) (research.HoldingDiagnostic, error)
@@ -59,7 +180,7 @@ func TestReportFlagsAndHelpCannotStartAnEvaluation(t *testing.T) {
 		}
 	}
 	var out, diag bytes.Buffer
-	if err := run(context.Background(), []string{"-help"}, &out, &diag); err != nil || !strings.Contains(out.String(), "expected-sha256") || strings.Contains(out.String(), "train-bars") || diag.Len() != 0 {
+	if err := run(context.Background(), []string{"-help"}, &out, &diag); err != nil || !strings.Contains(out.String(), "expected-sha256") || !strings.Contains(out.String(), "verify-review") || strings.Contains(out.String(), "train-bars") || diag.Len() != 0 {
 		t.Fatal(out.String(), err)
 	}
 	out.Reset()
@@ -171,7 +292,7 @@ func TestReportReadUsesOnlyOneJournalSelect(t *testing.T) {
 	defer db.Close()
 	mock.ExpectQuery("SELECT diagnostic_id, schema_version, source_run_id, settings_sha256, report_sha256, report_json, recorded_at FROM research_holding_diagnostics WHERE diagnostic_id=\\$1").WithArgs(d.DiagnosticID).WillReturnRows(sqlmock.NewRows([]string{"id", "schema", "source", "settings", "hash", "json", "at"}).AddRow(d.DiagnosticID, d.Version, d.SourceRunID, d.SettingsSHA256, d.ReportSHA256, d.ReportJSON, d.RecordedAt))
 	var out bytes.Buffer
-	if _, err := execute(context.Background(), postgres.NewHoldingDiagnosticRepository(db), options{diagnosticID: d.DiagnosticID}, &out, nil); err != nil || !bytes.Equal(out.Bytes(), d.ReportJSON) {
+	if _, err := execute(context.Background(), postgres.NewHoldingDiagnosticRepository(db), options{diagnosticID: d.DiagnosticID, verifyReview: true}, &out, nil); err != nil || !bytes.Equal(out.Bytes(), d.ReportJSON) {
 		t.Fatal(err)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {

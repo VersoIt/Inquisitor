@@ -20,6 +20,7 @@ import (
 type options struct {
 	configPath, diagnosticID, expectedSHA256, reportPath string
 	timeout                                              time.Duration
+	verifyReview                                         bool
 }
 
 func optionFlags(o *options) *flag.FlagSet {
@@ -30,6 +31,7 @@ func optionFlags(o *options) *flag.FlagSet {
 	f.StringVar(&o.expectedSHA256, "expected-sha256", "", "optional exact hash from a previous receipt; 64 lowercase hex characters")
 	f.StringVar(&o.reportPath, "report-path", "", "optional new file in an existing trusted directory; never overwritten")
 	f.DurationVar(&o.timeout, "timeout", 2*time.Minute, "cooperative read/output timeout, at most 30m")
+	f.BoolVar(&o.verifyReview, "verify-review", false, "verify captured review consistency before export; not market-data replay or trading approval")
 	return f
 }
 
@@ -71,6 +73,7 @@ type outputReceipts struct {
 	SHA256       string
 	RecordedAt   time.Time
 	File         filesystem.ReportReceipt
+	Review       *app.HoldingReviewConsistency
 }
 
 func execute(ctx context.Context, reader research.HoldingDiagnosticReader, o options, out io.Writer, publisher reportPublisher) (outputReceipts, error) {
@@ -82,6 +85,13 @@ func execute(ctx context.Context, reader research.HoldingDiagnosticReader, o opt
 		return outputReceipts{}, err
 	}
 	receipts := outputReceipts{DiagnosticID: d.DiagnosticID, SourceRunID: d.SourceRunID, SHA256: d.ReportSHA256, RecordedAt: d.RecordedAt}
+	if o.verifyReview {
+		proof, err := app.VerifyHoldingReviewConsistency(ctx, d)
+		if err != nil {
+			return outputReceipts{}, err
+		}
+		receipts.Review = &proof
+	}
 	copyBytes := func(w io.Writer) error { return writeArchivedBytes(ctx, w, d.ReportJSON) }
 	if o.reportPath != "" {
 		receipts.File, err = publisher.WriteNew(ctx, o.reportPath, copyBytes)
@@ -160,7 +170,13 @@ func writeReceipts(out io.Writer, r outputReceipts) error {
 		line := fmt.Sprintf("walk-forward report saved: path=%q bytes=%d sha256=%s\n", r.File.Path, r.File.Bytes, r.File.SHA256)
 		fileErr = writeArchivedBytes(context.Background(), out, []byte(line))
 	}
-	return errors.Join(loadErr, fileErr)
+	var reviewErr error
+	if r.Review != nil {
+		p := r.Review
+		line := fmt.Sprintf("walk-forward review consistency verified: version=%s scope=recorded_summaries_and_metrics id=%q sha256=%s review_status=%s windows=%d\n", p.Version, p.DiagnosticID, p.ReportSHA256, p.ReviewStatus, p.Windows)
+		reviewErr = writeArchivedBytes(context.Background(), out, []byte(line))
+	}
+	return errors.Join(loadErr, fileErr, reviewErr)
 }
 
 func main() {

@@ -1,0 +1,79 @@
+# Archived Review Consistency
+
+Optional `cmd/research-walk-forward-report -verify-review` checks a captured
+walk-forward review before exporting any report bytes. Version
+`holding-review-consistency-v1` verifies agreement with **recorded summaries and
+metrics**, not the correctness of their market-data inputs or execution model.
+It is a limited consistency check, not a trusted semantic importer or approval.
+
+```powershell
+go run ./cmd/research-walk-forward-report -config configs/config.example.yaml -diagnostic-id holding_diagnostic_001 -verify-review -report-path reports/checked-review-001.json
+```
+
+The ID/path are placeholders. The usual expected-hash pin can be supplied with
+`-expected-sha256` using the hash retained from the original receipt. A matching
+content hash alone cannot detect internally contradictory claims when someone
+has replaced both the bytes and their hash; this additional check catches many
+such contradictions, but does not authenticate the evidence's origin.
+
+## Checked Relationships
+
+- Archive hash/identity, source run, frozen settings fingerprint, derived plan,
+  ordered complete windows and predeclared candidate grid must agree.
+- Sample boundaries, coverage counts/percentage, skipped-count bounds, basic
+  summary accounting/statistic bounds and summary-to-metrics projection agree.
+- Nested regime/outlier accounting is checked by existing domain validators.
+  Train selection is rebuilt from the stored train trade counts and net PnL.
+- Applied policies are derived from frozen settings. Test gate checks, reasons
+  and eligibility are recomputed from captured metrics; no claimed pass is trusted.
+- Skipped/checked/failed counters, aggregate test PnL and the legacy test-only
+  boolean reconcile. A skipped train selection cannot have a test result.
+- Train sensitivity and the scoped `Validation` object are independently rebuilt
+  using the same versioned rules and compared to their archived counterparts.
+
+The success receipt binds the diagnostic ID, original report SHA256/settings
+identity, window count and original review status to this check's version. It
+explicitly declares `scope=recorded_summaries_and_metrics`. `CHECKS_FAILED` and
+`INCONCLUSIVE` reviews can be internally consistent; successful verification
+does not convert them into a passing strategy. Verification creates no new journal
+row, timestamp, status, trading permission or modified report payload.
+
+## What Remains Unverified
+
+Train trade rows are not stored in these reports. The verifier cannot reconstruct
+their summaries or prove they came from the claimed dataset. Ledger fingerprints
+are checked for SHA256 shape, not replayed against archived train/test trades in
+this version. Test trade rows are decoded/bounded but their outcomes are not used
+to reconstruct summaries. Summary expectancy, drawdown and other derived statistics
+are consumed as captured inputs after basic bounds/projection checks, not recalculated
+from an independent ledger. A consistently fabricated report can still pass.
+
+Market observations, feature causality, source archives, costs/fills, code/config
+provenance, global portfolio performance and operational safety are not replayed
+or certified. Neither this result nor a journal hash may authorize PAPER/LIVE.
+Full semantic validation and approval integration remain separate unfinished work.
+
+## Failure And Resource Behavior
+
+Missing archived `Validation`, mismatches, unsupported fields, malformed JSON or
+cancellation return no partial consistency result. In verification mode those
+failures occur before file publication or stdout JSON. Ordinary export remains
+available for legacy reports, without inventing/backfilling a review. The stored
+bytes are never repaired, rewritten or upgraded by this check.
+
+The opt-in decoder rejects duplicate keys (including ordinary case aliases),
+unknown typed fields, excessive nesting/arrays/scalars and unsafe decimal scales
+before arithmetic. Verification v1 caps depth at 32, scalar strings at 4096 bytes,
+numeric tokens at 1024, object fields at 256, windows at 100, train candidates at
+16, checks at 128, regime groups at 32 and total captured test trades at 100000.
+Other arrays are bounded at 100000. Decimal values must have scale within +/-128
+and coefficient size at most 2048 bits; metric text is bounded fixed-point input.
+These are stricter than plain archive export and may reject unusual otherwise
+exportable artifacts. Payload scanning/copying still consumes memory; the archive's
+128 MiB byte cap is not a total-memory or hard I/O-time guarantee.
+
+The command still needs only journal SELECT access. PostgreSQL tests use a
+read-only role without source-table privileges and verify unchanged source/status
+journals. A later stdout/receipt error does not delete a published file or archive;
+existing output-recovery rules still apply. New migrations are not required.
+The frozen rejected experiment and historical audit remain unchanged.
