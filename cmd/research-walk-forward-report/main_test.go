@@ -150,6 +150,11 @@ func TestOptionalReviewVerificationFailsBeforeOutputAndRetainsScopedReceipts(t *
 			if err := writeReceipts(&diag, r); err != nil || !strings.Contains(diag.String(), "review consistency verified:") || !strings.Contains(diag.String(), "review_status=INCONCLUSIVE") {
 				t.Fatal(diag.String(), err)
 			}
+			for _, field := range []string{"version=holding-review-consistency-v2", "scope=recorded_summaries_metrics_and_test_ledger", "windows=2 test_trades=0"} {
+				if !strings.Contains(diag.String(), field) {
+					t.Fatalf("verification receipt omitted %q: %s", field, diag.String())
+				}
+			}
 		})
 	}
 	if o, err := parseOptions([]string{"-diagnostic-id", "archive_report_001", "-verify-review"}); err != nil || !o.verifyReview {

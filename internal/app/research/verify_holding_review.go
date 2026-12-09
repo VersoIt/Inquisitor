@@ -13,7 +13,7 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-const HoldingReviewConsistencyVersion = "holding-review-consistency-v1"
+const HoldingReviewConsistencyVersion = "holding-review-consistency-v2"
 
 type HoldingReviewConsistency struct {
 	Version        string
@@ -22,9 +22,10 @@ type HoldingReviewConsistency struct {
 	SettingsSHA256 string
 	ReviewStatus   domain.HoldingReviewStatus
 	Windows        int
+	TestTrades     int
 }
 
-// VerifyHoldingReviewConsistency checks claims against captured summaries/metrics.
+// VerifyHoldingReviewConsistency checks captured summaries, metrics and test rows.
 // It does not replay market data, reconstruct fills or certify the train ledgers.
 func VerifyHoldingReviewConsistency(ctx context.Context, d domain.HoldingDiagnostic) (HoldingReviewConsistency, error) {
 	if err := ctx.Err(); err != nil {
@@ -73,6 +74,7 @@ func VerifyHoldingReviewConsistency(ctx context.Context, d domain.HoldingDiagnos
 	var statuses []domain.HoldingReviewStatus
 	passed, failed, skipped, unchecked := 0, 0, 0, 0
 	net := decimal.Zero
+	testTrades := 0
 	for i, w := range r.Windows {
 		if err := ctx.Err(); err != nil {
 			return HoldingReviewConsistency{}, err
@@ -116,6 +118,10 @@ func VerifyHoldingReviewConsistency(ctx context.Context, d domain.HoldingDiagnos
 		if err := verifyHoldingSample(*w.Test, w.Window.TestStart, w.Window.TestEnd, p.TestBars, r.Settings.InitialEquity); err != nil {
 			return HoldingReviewConsistency{}, fmt.Errorf("window %d test sample: %w", i+1, err)
 		}
+		if err := verifyHoldingTestLedger(ctx, w, r.Settings, p.Interval); err != nil {
+			return HoldingReviewConsistency{}, fmt.Errorf("window %d test ledger: %w", i+1, err)
+		}
+		testTrades += len(w.TestTrades)
 		gates, err := domain.EvaluateMetricsGates(w.Test.Metrics, policy)
 		if err != nil {
 			return HoldingReviewConsistency{}, err
@@ -172,7 +178,7 @@ func VerifyHoldingReviewConsistency(ctx context.Context, d domain.HoldingDiagnos
 	if err := ctx.Err(); err != nil {
 		return HoldingReviewConsistency{}, err
 	}
-	return HoldingReviewConsistency{Version: HoldingReviewConsistencyVersion, DiagnosticID: d.DiagnosticID, ReportSHA256: d.ReportSHA256, SettingsSHA256: hash, ReviewStatus: review.Status, Windows: len(windows)}, nil
+	return HoldingReviewConsistency{Version: HoldingReviewConsistencyVersion, DiagnosticID: d.DiagnosticID, ReportSHA256: d.ReportSHA256, SettingsSHA256: hash, ReviewStatus: review.Status, Windows: len(windows), TestTrades: testTrades}, nil
 }
 
 func sameHoldingWindow(a, b domain.TrainTestWindow) bool {

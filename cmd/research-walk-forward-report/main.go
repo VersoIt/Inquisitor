@@ -173,7 +173,7 @@ func writeReceipts(out io.Writer, r outputReceipts) error {
 	var reviewErr error
 	if r.Review != nil {
 		p := r.Review
-		line := fmt.Sprintf("walk-forward review consistency verified: version=%s scope=recorded_summaries_and_metrics id=%q sha256=%s review_status=%s windows=%d\n", p.Version, p.DiagnosticID, p.ReportSHA256, p.ReviewStatus, p.Windows)
+		line := fmt.Sprintf("walk-forward review consistency verified: version=%s scope=recorded_summaries_metrics_and_test_ledger id=%q sha256=%s review_status=%s windows=%d test_trades=%d\n", p.Version, p.DiagnosticID, p.ReportSHA256, p.ReviewStatus, p.Windows, p.TestTrades)
 		reviewErr = writeArchivedBytes(context.Background(), out, []byte(line))
 	}
 	return errors.Join(loadErr, fileErr, reviewErr)

@@ -118,6 +118,8 @@ and incomplete scoped checks without changing selection or granting approval.
 Archived reports can now be checked with `-verify-review` for
 [internal review consistency](docs/research-holding-review-consistency.md),
 rebuilding selection/gates from captured summaries and metrics before export.
+Version v2 also reconciles test-trade hashes, exact money/counts, chronology and
+regime/outlier attribution against the captured test rows.
 This does not certify their data provenance or enable trading.
 
 ## Current Scope

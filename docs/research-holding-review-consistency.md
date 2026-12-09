@@ -2,8 +2,9 @@
 
 Optional `cmd/research-walk-forward-report -verify-review` checks a captured
 walk-forward review before exporting any report bytes. Version
-`holding-review-consistency-v1` verifies agreement with **recorded summaries and
-metrics**, not the correctness of their market-data inputs or execution model.
+`holding-review-consistency-v2` verifies agreement with **recorded summaries,
+metrics and captured test trades**, not the correctness of their market-data
+inputs or execution model.
 It is a limited consistency check, not a trusted semantic importer or approval.
 
 ```powershell
@@ -24,6 +25,13 @@ such contradictions, but does not authenticate the evidence's origin.
   summary accounting/statistic bounds and summary-to-metrics projection agree.
 - Nested regime/outlier accounting is checked by existing domain validators.
   Train selection is rebuilt from the stored train trade counts and net PnL.
+- Captured test rows reproduce their versioned ledger hash, trade/outcome counts,
+  exact net PnL, fees, gross winning/losing net outcomes and final equity.
+  Executed-price gross PnL and entry/exit fee sums reconcile through domain rules.
+- Test entries are candle-aligned, ordered and non-overlapping, inside their test
+  window; exits match the selected holding horizon and may equal the test cutoff.
+  Both fill quantities equal the frozen quantity. Entry regimes must be known;
+  regime attribution and remove-best diagnostics are rebuilt from those rows.
 - Applied policies are derived from frozen settings. Test gate checks, reasons
   and eligibility are recomputed from captured metrics; no claimed pass is trusted.
 - Skipped/checked/failed counters, aggregate test PnL and the legacy test-only
@@ -32,8 +40,9 @@ such contradictions, but does not authenticate the evidence's origin.
   using the same versioned rules and compared to their archived counterparts.
 
 The success receipt binds the diagnostic ID, original report SHA256/settings
-identity, window count and original review status to this check's version. It
-explicitly declares `scope=recorded_summaries_and_metrics`. `CHECKS_FAILED` and
+identity, window/test-trade counts and original review status to this check's
+version. It declares `scope=recorded_summaries_metrics_and_test_ledger`.
+`CHECKS_FAILED` and
 `INCONCLUSIVE` reviews can be internally consistent; successful verification
 does not convert them into a passing strategy. Verification creates no new journal
 row, timestamp, status, trading permission or modified report payload.
@@ -41,12 +50,15 @@ row, timestamp, status, trading permission or modified report payload.
 ## What Remains Unverified
 
 Train trade rows are not stored in these reports. The verifier cannot reconstruct
-their summaries or prove they came from the claimed dataset. Ledger fingerprints
-are checked for SHA256 shape, not replayed against archived train/test trades in
-this version. Test trade rows are decoded/bounded but their outcomes are not used
-to reconstruct summaries. Summary expectancy, drawdown and other derived statistics
-are consumed as captured inputs after basic bounds/projection checks, not recalculated
-from an independent ledger. A consistently fabricated report can still pass.
+their summaries or prove they came from the claimed dataset. Train ledger
+fingerprints are checked for SHA256 shape only. Test rows now reconcile the exact
+money/counts listed above, but division-based summary statistics (expectancy,
+profit factor, win rate, drawdown) remain captured inputs after bounds/projection
+checks, not independently reconstructed statistics. The existing producer's
+unversioned decimal division precision is not invented or globally changed by
+this verifier. Fill notional/return fields, fee rates, spread and slippage are
+hash-bound, not rebuilt from the cost model. A consistently fabricated report
+and ledger can still pass.
 
 Market observations, feature causality, source archives, costs/fills, code/config
 provenance, global portfolio performance and operational safety are not replayed
@@ -63,7 +75,7 @@ bytes are never repaired, rewritten or upgraded by this check.
 
 The opt-in decoder rejects duplicate keys (including ordinary case aliases),
 unknown typed fields, excessive nesting/arrays/scalars and unsafe decimal scales
-before arithmetic. Verification v1 caps depth at 32, scalar strings at 4096 bytes,
+before arithmetic. Verification v2 caps depth at 32, scalar strings at 4096 bytes,
 numeric tokens at 1024, object fields at 256, windows at 100, train candidates at
 16, checks at 128, regime groups at 32 and total captured test trades at 100000.
 Other arrays are bounded at 100000. Decimal values must have scale within +/-128

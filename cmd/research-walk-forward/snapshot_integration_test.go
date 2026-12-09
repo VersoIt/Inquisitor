@@ -114,6 +114,14 @@ func TestSnapshotCommandUsesRealFeatureSourcesWithoutPoolFallback(t *testing.T) 
 	if report.ParameterStability == nil || report.ParameterStability.Version != research.HoldingParameterStabilityVersion || len(report.ParameterStability.Windows) != len(report.Windows) || report.ParameterStability.SelectedWindows != 2 {
 		t.Fatal("snapshot command omitted train sensitivity", report.ParameterStability)
 	}
+	archive, err := research.NewHoldingDiagnostic("real_feature_ledger_check", output.Bytes(), time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	proof, err := app.VerifyHoldingReviewConsistency(ctx, archive)
+	if err != nil || proof.TestTrades < 2 || proof.Version != app.HoldingReviewConsistencyVersion {
+		t.Fatal("real feature test ledger did not reconcile", proof, err)
+	}
 	if report.Validation == nil || report.Validation.Status != research.HoldingInconclusive || report.Validation.Stability != nil {
 		t.Fatal("missing policy or disabled gates claimed combined pass", report.Validation)
 	}

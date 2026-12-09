@@ -2,9 +2,6 @@ package research
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -261,16 +258,9 @@ func (s *Service) evaluateHoldingSample(ctx context.Context, req HoldingWalkForw
 		return HoldingWalkForwardSample{}, nil, err
 	}
 	metrics.RegimePerformance, metrics.OutlierRobustness = &regimes, &outliers
-	hash := sha256.New()
-	_, _ = hash.Write([]byte(domain.HoldingWalkForwardVersion + "\n" + BoundedWindowVersion + "\n"))
-	encoder := json.NewEncoder(hash)
-	for _, trade := range g.RegimeTrades {
-		if err := ctx.Err(); err != nil {
-			return HoldingWalkForwardSample{}, nil, err
-		}
-		if err := encoder.Encode(trade); err != nil {
-			return HoldingWalkForwardSample{}, nil, err
-		}
+	ledgerHash, err := holdingLedgerHash(ctx, g.RegimeTrades)
+	if err != nil {
+		return HoldingWalkForwardSample{}, nil, err
 	}
-	return HoldingWalkForwardSample{Start: start, End: end, Summary: summary, Metrics: metrics, Coverage: g.Coverage, Skipped: g.Skipped, LedgerSHA256: hex.EncodeToString(hash.Sum(nil))}, g.RegimeTrades, nil
+	return HoldingWalkForwardSample{Start: start, End: end, Summary: summary, Metrics: metrics, Coverage: g.Coverage, Skipped: g.Skipped, LedgerSHA256: ledgerHash}, g.RegimeTrades, nil
 }

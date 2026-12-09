@@ -112,9 +112,11 @@ provenance and admission work remain open; the historical audit is unchanged.
 Optional [archived review consistency](research-holding-review-consistency.md)
 now checks source/settings/plan identity, sample projections, train selection,
 test gates/counters, sensitivity and `Validation` against captured summaries and
-metrics before export. A rehashed false verdict is not enough to pass. Train/test
-ledger reconstruction, statistic derivation, market provenance and approval are
-explicitly outside this limited check; no whole audit row is reclassified.
+metrics before export. A rehashed false verdict is not enough to pass. Version v2
+now also reconciles captured test rows with their hashes, exact money/counts,
+window/holding chronology, frozen quantity and regime/outlier claims. Missing
+train-ledger reconstruction, division-based statistic derivation, market
+provenance and approval remain outside this check; no whole audit row is reclassified.
 
 Delivery priority: finish the original specification in verified vertical slices,
 without confusing completed infrastructure with a profitable strategy. Admission

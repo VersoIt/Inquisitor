@@ -89,8 +89,10 @@ byte-for-byte; no new migration is needed. Integrity checks on archive read do n
 semantically reconstruct or endorse the new verdicts.
 
 An optional [consistency check](research-holding-review-consistency.md) can now
-rebuild this review from recorded summaries/metrics before export. It validates
-internal relationships, not the underlying market/trade evidence or approval.
+rebuild this review from recorded summaries/metrics before export. Version v2
+also reconciles the captured test ledger's hash, money/counts and attribution.
+It validates internal relationships, not market provenance, missing train trades,
+modeled fills or approval.
 
 Both trading-permission fields remain false, including when every scoped check
 passes. No research outcome, approval or source status is updated. This does not
