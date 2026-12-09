@@ -264,7 +264,7 @@ func TestSnapshotCommandUsesRealFeatureSourcesWithoutPoolFallback(t *testing.T) 
 			t.Fatal("policy not frozen in stored evidence", err)
 		}
 		verified, err := app.VerifyHoldingReviewConsistency(ctx, stored)
-		if err != nil || saved.Settings.SummaryVersion != backtest.FixedSummaryVersion || verified.SummaryVersion != backtest.FixedSummaryVersion || verified.TestSummaries != 2 || verified.TestTrades < 2 {
+		if err != nil || saved.Settings.SummaryVersion != backtest.FixedSummaryVersion || verified.SummaryVersion != backtest.FixedSummaryVersion || verified.TestSummaries != 2 || verified.TestTrades < 2 || verified.TrainLedgerVersion != app.HoldingTrainLedgerVersion || verified.TrainSummaries != 4 || verified.TrainTrades < 4 {
 			t.Fatal("CLI did not freeze/reconcile test statistics", verified, err)
 		}
 		// Both winners lie at the declared two-candidate grid edges, so the

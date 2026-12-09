@@ -2,8 +2,8 @@
 
 Optional `cmd/research-walk-forward-report -verify-review` checks a captured
 walk-forward review before exporting any report bytes. Version
-`holding-review-consistency-v3` verifies agreement with **recorded summaries,
-metrics and captured test trades**, not the correctness of their market-data
+`holding-review-consistency-v4` verifies agreement with **recorded summaries,
+metrics and captured trades**, not the correctness of their market-data
 inputs or execution model.
 It is a limited consistency check, not a trusted semantic importer or approval.
 
@@ -35,6 +35,10 @@ such contradictions, but does not authenticate the evidence's origin.
 - With the frozen [fixed summary algorithm](research-fixed-summary-statistics.md),
   every test-summary field, including expectancy, profit factor, win rate and
   realized-equity drawdown, is recomputed from captured test rows.
+- With the frozen [train-ledger capture contract](research-holding-train-ledgers.md),
+  every train candidate's rows, money/statistics and attribution are checked
+  before rebuilding selection and train sensitivity, including unselected/empty
+  candidates and windows with no winner.
 - Applied policies are derived from frozen settings. Test gate checks, reasons
   and eligibility are recomputed from captured metrics; no claimed pass is trusted.
 - Skipped/checked/failed counters, aggregate test PnL and the legacy test-only
@@ -44,18 +48,22 @@ such contradictions, but does not authenticate the evidence's origin.
 
 The success receipt binds the diagnostic ID, original report SHA256/settings
 identity, window/test-trade counts and original review status to this check's
-version. It declares `scope=recorded_summaries_metrics_and_test_ledger` and records
+version. It declares `scope=recorded_summaries_metrics_and_captured_ledgers` and records
 `summary_version` plus `test_summaries` to distinguish full test-summary checks
-from legacy limited verification. `CHECKS_FAILED` and
+from legacy limited verification. `train_ledger_version`, `train_trades` and
+`train_summaries` distinguish checked train candidates from missing legacy rows.
+`CHECKS_FAILED` and
 `INCONCLUSIVE` reviews can be internally consistent; successful verification
 does not convert them into a passing strategy. Verification creates no new journal
 row, timestamp, status, trading permission or modified report payload.
 
 ## What Remains Unverified
 
-Train trade rows are not stored in these reports. The verifier cannot reconstruct
-their summaries or prove they came from the claimed dataset. Train ledger
-fingerprints are checked for SHA256 shape only. In legacy reports without the
+Legacy reports without the train-capture contract have no train trade rows.
+Their train fingerprints are shape-checked only, not reconstructed.
+`-require-train-ledgers` rejects that limited scope instead of inventing evidence.
+Even with captured rows, verification cannot prove they came from the claimed
+market dataset. In legacy reports without the
 frozen algorithm, division-based summary statistics remain captured inputs after
 bounds/projection checks, not independently reconstructed statistics. The old
 producer's unversioned division precision is not invented or globally changed.
@@ -80,9 +88,9 @@ bytes are never repaired, rewritten or upgraded by this check.
 
 The opt-in decoder rejects duplicate keys (including ordinary case aliases),
 unknown typed fields, excessive nesting/arrays/scalars and unsafe decimal scales
-before arithmetic. Verification v3 caps depth at 32, scalar strings at 4096 bytes,
+before arithmetic. Verification v4 caps depth at 32, scalar strings at 4096 bytes,
 numeric tokens at 1024, object fields at 256, windows at 100, train candidates at
-16, checks at 128, regime groups at 32 and total captured test trades at 100000.
+16, checks at 128, regime groups at 32 and combined captured train/test trades at 100000.
 Other arrays are bounded at 100000. Decimal values must have scale within +/-128
 and coefficient size at most 2048 bits; metric text is bounded fixed-point input.
 These are stricter than plain archive export and may reject unusual otherwise

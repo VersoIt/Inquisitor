@@ -196,7 +196,7 @@ func TestHoldingReviewConsistencyScopeDoesNotCertifyUnstoredTrainTrades(t *testi
 		t.Fatal(err)
 	}
 	// An internally consistent claim is not market provenance. Ledger fingerprints
-	// are only shape-checked in v1; no train ledger exists in this artifact to replay.
+	// are only shape-checked without capture; no train rows exist here to replay.
 	r.Windows[0].Training[0].Sample.LedgerSHA256 = strings.Repeat("a", 64)
 	if _, err := app.VerifyHoldingReviewConsistency(context.Background(), reviewDiagnostic(t, r)); err != nil {
 		t.Fatal("scope unexpectedly claims ledger reconstruction", err)

@@ -123,6 +123,9 @@ regime/outlier attribution against the captured test rows.
 New CLI reports now freeze a [reproducible summary algorithm](docs/research-fixed-summary-statistics.md).
 Verification v3 rebuilds complete test summaries; `-require-test-statistics`
 rejects legacy unversioned statistics instead of implying they were recalculated.
+New CLI reports also [capture every train candidate's ledger](docs/research-holding-train-ledgers.md).
+Verification v4 checks these before rebuilding train selection and review;
+`-require-train-ledgers` rejects archives with no captured train evidence.
 This does not certify their data provenance or enable trading.
 
 ## Current Scope

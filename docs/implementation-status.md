@@ -124,8 +124,17 @@ summaries (including derived statistics) from captured trades. Strict
 `-require-test-statistics` export rejects legacy unversioned statistics before
 publication, while plain/limited export preserves original evidence. Shared
 legacy calculation behavior and omission-compatible hashes remain unchanged.
-Missing train ledgers, fill/provenance reconstruction and admission integration
+Missing legacy train ledgers, fill/provenance reconstruction and admission integration
 remain open; the historical 72/128 audit is not reclassified.
+
+New CLI reports now also [capture every train candidate's ledger](research-holding-train-ledgers.md)
+under a fingerprinted version, including unselected/empty/skipped cases. Consistency
+v4 reconciles each train ledger's hash, money, chronology and complete statistics
+before rebuilding selection/sensitivity/review. Strict `-require-train-ledgers`
+rejects missing legacy capture before export. A combined train/test row budget
+prevents silent truncation and unbounded row growth. Durable market/feature input
+replay, fill/provenance certification and admission integration remain open; no
+whole historical audit row is reclassified by this slice.
 
 Delivery priority: finish the original specification in verified vertical slices,
 without confusing completed infrastructure with a profitable strategy. Admission

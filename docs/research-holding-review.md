@@ -91,10 +91,12 @@ semantically reconstruct or endorse the new verdicts.
 An optional [consistency check](research-holding-review-consistency.md) can now
 rebuild this review from recorded summaries/metrics before export. It
 also reconciles the captured test ledger's hash, money/counts and attribution.
-Version v3 can also recompute complete test summaries under a
+It can also recompute complete test summaries under a
 [frozen algorithm](research-fixed-summary-statistics.md), with an opt-in strict
 export requirement. It validates internal relationships, not market provenance,
-missing train trades, modeled fills or approval.
+missing legacy trades, modeled fills or approval. Version v4 now reconciles
+[captured train ledgers](research-holding-train-ledgers.md) before deriving train
+scores, selection and this review; absence in old reports remains explicit.
 
 Both trading-permission fields remain false, including when every scoped check
 passes. No research outcome, approval or source status is updated. This does not

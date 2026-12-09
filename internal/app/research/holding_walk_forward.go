@@ -23,6 +23,7 @@ type HoldingWalkForwardRequest struct {
 	TestGates                              domain.ResultGatePolicy
 	StabilityPolicy                        *domain.HoldingStabilityPolicy `json:",omitempty"`
 	SummaryVersion                         string                         `json:",omitempty"`
+	TrainLedgerVersion                     string                         `json:",omitempty"`
 }
 
 type HoldingWalkForwardSample struct {
@@ -37,6 +38,7 @@ type HoldingWalkForwardSample struct {
 type HoldingTrainingResult struct {
 	HoldingCandles int
 	Sample         HoldingWalkForwardSample
+	Ledger         *HoldingTrainLedger `json:",omitempty"`
 }
 
 type HoldingWindowResult struct {
@@ -127,15 +129,23 @@ func (s *Service) EvaluateHoldingWalkForward(ctx context.Context, req HoldingWal
 			"optional predeclared holding-neighborhood checks are scoped diagnostics, not full stability approval or embargo",
 		}}
 	var trainingEvidence []domain.HoldingWindowTraining
+	var ledgerBudget holdingLedgerBudget
 	for _, window := range windows {
 		fold := HoldingWindowResult{Window: window}
 		var scores []domain.HoldingTrainScore
 		for _, holding := range plan.Holdings {
-			sample, _, err := s.evaluateHoldingSample(ctx, req, run, window.TrainStart, window.TrainEnd, holding)
+			sample, rows, err := s.evaluateHoldingSample(ctx, req, run, window.TrainStart, window.TrainEnd, holding)
 			if err != nil {
 				return HoldingWalkForwardResult{}, fmt.Errorf("window %d train holding %d: %w", window.Index, holding, err)
 			}
-			fold.Training = append(fold.Training, HoldingTrainingResult{HoldingCandles: holding, Sample: sample})
+			candidate := HoldingTrainingResult{HoldingCandles: holding, Sample: sample}
+			if req.TrainLedgerVersion != "" {
+				if err := ledgerBudget.add(len(rows)); err != nil {
+					return HoldingWalkForwardResult{}, err
+				}
+				candidate.Ledger = &HoldingTrainLedger{Rows: rows}
+			}
+			fold.Training = append(fold.Training, candidate)
 			trades := sample.Summary.Trades
 			if sample.Coverage.Missing != 0 {
 				trades = 0
@@ -158,10 +168,16 @@ func (s *Service) EvaluateHoldingWalkForward(ctx context.Context, req HoldingWal
 		if err != nil {
 			return HoldingWalkForwardResult{}, fmt.Errorf("window %d test holding %d: %w", window.Index, selected, err)
 		}
+		if err := ledgerBudget.add(len(trades)); err != nil {
+			return HoldingWalkForwardResult{}, err
+		}
 		fold.Test, fold.TestTrades = &sample, trades
 		fold.TestGates, err = domain.EvaluateMetricsGates(sample.Metrics, policy)
 		if err != nil {
 			return HoldingWalkForwardResult{}, err
+		}
+		if sample.Coverage.Missing != 0 {
+			fold.Reason = "test_regime_coverage_incomplete"
 		}
 		switch {
 		case !policy.Enabled:
@@ -170,9 +186,6 @@ func (s *Service) EvaluateHoldingWalkForward(ctx context.Context, req HoldingWal
 			result.PassedWindows++
 		default:
 			result.FailedWindows++
-			if sample.Coverage.Missing != 0 {
-				fold.Reason = "test_regime_coverage_incomplete"
-			}
 		}
 		result.TestNetPnL = result.TestNetPnL.Add(sample.Summary.NetPnL)
 		result.Windows = append(result.Windows, fold)
@@ -220,6 +233,9 @@ func holdingSettingsFingerprint(run domain.Run, req HoldingWalkForwardRequest) (
 }
 
 func validateHoldingWalkForwardRequest(req HoldingWalkForwardRequest) error {
+	if req.TrainLedgerVersion != "" && (req.TrainLedgerVersion != HoldingTrainLedgerVersion || req.SummaryVersion != backtest.FixedSummaryVersion) {
+		return fmt.Errorf("captured train ledgers require supported ledger and fixed summary versions")
+	}
 	if req.SummaryVersion != "" && req.SummaryVersion != backtest.FixedSummaryVersion {
 		return fmt.Errorf("unsupported holding summary version")
 	}

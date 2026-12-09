@@ -70,9 +70,11 @@ It does not complete phase 5 or the read-only HTTP API, reclassify the historica
 Optional [archived review consistency](research-holding-review-consistency.md)
 with `-verify-review` now rebuilds selection, gates and `Validation` from captured
 summaries/metrics before export. It also reconciles captured test rows,
-their hashes, exact money/counts, chronology and regime/outlier claims. Version v3
+their hashes, exact money/counts, chronology and regime/outlier claims. It
 rebuilds complete test summaries with a [frozen calculation version](research-fixed-summary-statistics.md);
 `-require-test-statistics` requires that version instead of accepting legacy
-unrecomputed statistics. It does
-not replay market data or reconstruct missing train rows, and must not be confused
+unrecomputed statistics. Version v4 also verifies
+[captured train ledgers](research-holding-train-ledgers.md) for all candidates;
+`-require-train-ledgers` rejects missing legacy capture before output. It does
+not replay market data or reconstruct absent legacy rows, and must not be confused
 with full semantic validation or trading approval.

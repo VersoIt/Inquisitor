@@ -25,12 +25,25 @@ import (
 
 func fixedStatisticsDiagnostic(t *testing.T) research.HoldingDiagnostic {
 	t.Helper()
+	return statisticsDiagnostic(t, false)
+}
+
+func capturedTrainDiagnostic(t *testing.T) research.HoldingDiagnostic {
+	t.Helper()
+	return statisticsDiagnostic(t, true)
+}
+
+func statisticsDiagnostic(t *testing.T, captureTrain bool) research.HoldingDiagnostic {
+	t.Helper()
 	legacy := archivedDiagnostic(t)
 	var r app.HoldingWalkForwardResult
 	if err := json.Unmarshal(legacy.ReportJSON, &r); err != nil {
 		t.Fatal(err)
 	}
 	r.Settings.SummaryVersion = backtest.FixedSummaryVersion
+	if captureTrain {
+		r.Settings.TrainLedgerVersion = app.HoldingTrainLedgerVersion
+	}
 	r.SettingsSHA256 = statisticsSettingsHash(t, r)
 	r.SkippedWindows, r.UncheckedWindows, r.TestNetPnL = 0, len(r.Windows), decimal.NewFromInt(2)
 	var training []research.HoldingWindowTraining
@@ -67,7 +80,11 @@ func fixedStatisticsDiagnostic(t *testing.T) research.HoldingDiagnostic {
 		var scores []research.HoldingTrainScore
 		for j := range w.Training {
 			candidate := &w.Training[j]
-			candidate.Sample, _ = sample(w.Window.TrainStart, w.Window.TrainEnd, candidate.HoldingCandles)
+			captured, rows := sample(w.Window.TrainStart, w.Window.TrainEnd, candidate.HoldingCandles)
+			candidate.Sample = captured
+			if captureTrain {
+				candidate.Ledger = &app.HoldingTrainLedger{Rows: rows}
+			}
 			scores = append(scores, research.HoldingTrainScore{HoldingCandles: candidate.HoldingCandles, Trades: 1, NetPnL: "1"})
 		}
 		captured, rows := sample(w.Window.TestStart, w.Window.TestEnd, 1)
@@ -89,6 +106,9 @@ func fixedStatisticsDiagnostic(t *testing.T) research.HoldingDiagnostic {
 		t.Fatal(err)
 	}
 	r.ParameterStability, r.Validation = &sensitivity, &review
+	if captureTrain {
+		return encodeStatisticsDiagnostic(t, r, "archive_captured_train_001", legacy.RecordedAt)
+	}
 	return encodeStatisticsDiagnostic(t, r, "archive_fixed_statistics_001", legacy.RecordedAt)
 }
 

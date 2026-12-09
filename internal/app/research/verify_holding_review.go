@@ -14,22 +14,25 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-const HoldingReviewConsistencyVersion = "holding-review-consistency-v3"
+const HoldingReviewConsistencyVersion = "holding-review-consistency-v4"
 
 type HoldingReviewConsistency struct {
-	Version        string
-	DiagnosticID   string
-	ReportSHA256   string
-	SettingsSHA256 string
-	ReviewStatus   domain.HoldingReviewStatus
-	Windows        int
-	TestTrades     int
-	SummaryVersion string
-	TestSummaries  int
+	Version            string
+	DiagnosticID       string
+	ReportSHA256       string
+	SettingsSHA256     string
+	ReviewStatus       domain.HoldingReviewStatus
+	Windows            int
+	TestTrades         int
+	SummaryVersion     string
+	TestSummaries      int
+	TrainLedgerVersion string
+	TrainTrades        int
+	TrainSummaries     int
 }
 
-// VerifyHoldingReviewConsistency checks captured summaries, metrics and test rows.
-// It does not replay market data, reconstruct fills or certify the train ledgers.
+// VerifyHoldingReviewConsistency checks summaries, metrics and captured trade rows.
+// It reconciles captured ledgers, not market provenance or modeled fills.
 func VerifyHoldingReviewConsistency(ctx context.Context, d domain.HoldingDiagnostic) (HoldingReviewConsistency, error) {
 	if err := ctx.Err(); err != nil {
 		return HoldingReviewConsistency{}, err
@@ -79,6 +82,7 @@ func VerifyHoldingReviewConsistency(ctx context.Context, d domain.HoldingDiagnos
 	net := decimal.Zero
 	testTrades := 0
 	testSummaries := 0
+	trainTrades, trainSummaries := 0, 0
 	for i, w := range r.Windows {
 		if err := ctx.Err(); err != nil {
 			return HoldingReviewConsistency{}, err
@@ -93,6 +97,18 @@ func VerifyHoldingReviewConsistency(ctx context.Context, d domain.HoldingDiagnos
 			}
 			if err := verifyHoldingSample(t.Sample, w.Window.TrainStart, w.Window.TrainEnd, p.TrainBars, r.Settings.InitialEquity); err != nil {
 				return HoldingReviewConsistency{}, fmt.Errorf("window %d train sample: %w", i+1, err)
+			}
+			if r.Settings.TrainLedgerVersion != "" {
+				if t.Ledger == nil {
+					return HoldingReviewConsistency{}, fmt.Errorf("window %d train holding %d ledger missing", i+1, t.HoldingCandles)
+				}
+				if err := verifyHoldingLedger(ctx, t.Sample, t.Ledger.Rows, r.Settings, p.Interval, t.HoldingCandles); err != nil {
+					return HoldingReviewConsistency{}, fmt.Errorf("window %d train holding %d ledger: %w", i+1, t.HoldingCandles, err)
+				}
+				trainTrades += len(t.Ledger.Rows)
+				trainSummaries++
+			} else if t.Ledger != nil {
+				return HoldingReviewConsistency{}, fmt.Errorf("train ledger present without frozen ledger version")
 			}
 			count := t.Sample.Summary.Trades
 			if t.Sample.Coverage.Missing != 0 {
@@ -122,7 +138,7 @@ func VerifyHoldingReviewConsistency(ctx context.Context, d domain.HoldingDiagnos
 		if err := verifyHoldingSample(*w.Test, w.Window.TestStart, w.Window.TestEnd, p.TestBars, r.Settings.InitialEquity); err != nil {
 			return HoldingReviewConsistency{}, fmt.Errorf("window %d test sample: %w", i+1, err)
 		}
-		if err := verifyHoldingTestLedger(ctx, w, r.Settings, p.Interval); err != nil {
+		if err := verifyHoldingLedger(ctx, *w.Test, w.TestTrades, r.Settings, p.Interval, selected); err != nil {
 			return HoldingReviewConsistency{}, fmt.Errorf("window %d test ledger: %w", i+1, err)
 		}
 		testTrades += len(w.TestTrades)
@@ -185,7 +201,14 @@ func VerifyHoldingReviewConsistency(ctx context.Context, d domain.HoldingDiagnos
 	if err := ctx.Err(); err != nil {
 		return HoldingReviewConsistency{}, err
 	}
-	return HoldingReviewConsistency{Version: HoldingReviewConsistencyVersion, DiagnosticID: d.DiagnosticID, ReportSHA256: d.ReportSHA256, SettingsSHA256: hash, ReviewStatus: review.Status, Windows: len(windows), TestTrades: testTrades, SummaryVersion: r.Settings.SummaryVersion, TestSummaries: testSummaries}, nil
+	return HoldingReviewConsistency{
+		Version: HoldingReviewConsistencyVersion, DiagnosticID: d.DiagnosticID,
+		ReportSHA256: d.ReportSHA256, SettingsSHA256: hash, ReviewStatus: review.Status,
+		Windows: len(windows), TestTrades: testTrades,
+		SummaryVersion: r.Settings.SummaryVersion, TestSummaries: testSummaries,
+		TrainLedgerVersion: r.Settings.TrainLedgerVersion,
+		TrainTrades:        trainTrades, TrainSummaries: trainSummaries,
+	}, nil
 }
 
 func sameHoldingWindow(a, b domain.TrainTestWindow) bool {
