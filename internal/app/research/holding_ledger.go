@@ -33,7 +33,7 @@ func holdingLedgerHash(ctx context.Context, rows []domain.RegimeTrade) (string, 
 }
 
 // Reconcile captured rows and, only with a frozen algorithm, derived statistics.
-// Modeled fill/cost reconstruction is outside this check.
+// A frozen execution version also permits reconstruction from captured mids.
 func verifyHoldingLedger(ctx context.Context, sample HoldingWalkForwardSample, rows []domain.RegimeTrade, settings HoldingWalkForwardRequest, interval string, holding int) error {
 	if len(rows) != sample.Summary.Trades {
 		return fmt.Errorf("ledger count differs from summary")
@@ -59,6 +59,21 @@ func verifyHoldingLedger(ctx context.Context, sample HoldingWalkForwardSample, r
 		}
 		if !t.Entry.Quantity.Equal(settings.Quantity) || !t.Exit.Quantity.Equal(settings.Quantity) {
 			return fmt.Errorf("ledger quantity differs from frozen settings")
+		}
+		if settings.ExecutionVersion == backtest.FixedExecutionVersion {
+			input := backtest.RoundTripInput{
+				Direction: t.Direction, EntryTime: t.Entry.Time, ExitTime: t.Exit.Time,
+				EntryMidPrice: t.Entry.MidPrice, ExitMidPrice: t.Exit.MidPrice,
+				Quantity: settings.Quantity, Costs: settings.Costs,
+				EntryLiquidity: backtest.LiquidityTaker, ExitLiquidity: backtest.LiquidityTaker,
+			}
+			expected, err := backtest.EvaluateRoundTripFixed(ctx, input)
+			if err != nil {
+				return err
+			}
+			if !holdingJSONEqual(expected, t) {
+				return fmt.Errorf("ledger modeled execution mismatch")
+			}
 		}
 		previousExit = t.Exit.Time
 		trades = append(trades, t)

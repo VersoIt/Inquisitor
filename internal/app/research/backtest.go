@@ -251,6 +251,10 @@ func (s *Service) BacktestRules(ctx context.Context, req BacktestRequest) (Backt
 }
 
 func validateBacktestRequest(req BacktestRequest) error {
+	return validateBacktestRequestWithCosts(req, domainbacktest.ValidateCostModel)
+}
+
+func validateBacktestRequestWithCosts(req BacktestRequest, validateCosts func(domainbacktest.CostModel) error) error {
 	if strings.TrimSpace(req.RunID) == "" {
 		return fmt.Errorf("run_id is required")
 	}
@@ -282,7 +286,7 @@ func validateBacktestRequest(req BacktestRequest) error {
 	if req.CandleLimit < 0 || req.TradeLimit < 0 || req.SnapshotLimit < 0 {
 		return fmt.Errorf("feature limits must be non-negative")
 	}
-	if err := domainbacktest.ValidateCostModel(req.Costs); err != nil {
+	if err := validateCosts(req.Costs); err != nil {
 		return err
 	}
 	if err := domainresearch.ValidateResultGatePolicy(req.ResultGates); err != nil {
@@ -302,7 +306,7 @@ func validateOutOfSampleStart(split time.Time, run domainresearch.Run) error {
 	return nil
 }
 
-func (s *Service) backtestRuleSeries(ctx context.Context, run domainresearch.Run, spec domainhypothesis.Hypothesis, series []stateSeries, req BacktestRequest) ([]domainresearch.RegimeTrade, BacktestSkipped, error) {
+func (s *Service) backtestRuleSeries(ctx context.Context, run domainresearch.Run, spec domainhypothesis.Hypothesis, series []stateSeries, req BacktestRequest, executionVersion string) ([]domainresearch.RegimeTrade, BacktestSkipped, error) {
 	featureLookback := req.FeatureLookback
 	if featureLookback == 0 {
 		featureLookback = defaultRuleEvaluationFeatureLookback
@@ -394,7 +398,7 @@ func (s *Service) backtestRuleSeries(ctx context.Context, run domainresearch.Run
 			}
 			entry := candles[entryIndex]
 			exit := candles[exitIndex]
-			trade, err := domainbacktest.EvaluateRoundTrip(domainbacktest.RoundTripInput{
+			input := domainbacktest.RoundTripInput{
 				Direction:      direction,
 				EntryTime:      entry.OpenTime,
 				ExitTime:       exit.CloseTime,
@@ -404,7 +408,13 @@ func (s *Service) backtestRuleSeries(ctx context.Context, run domainresearch.Run
 				EntryLiquidity: domainbacktest.LiquidityTaker,
 				ExitLiquidity:  domainbacktest.LiquidityTaker,
 				Costs:          req.Costs,
-			})
+			}
+			var trade domainbacktest.RoundTrip
+			if executionVersion == domainbacktest.FixedExecutionVersion {
+				trade, err = domainbacktest.EvaluateRoundTripFixed(ctx, input)
+			} else {
+				trade, err = domainbacktest.EvaluateRoundTrip(input)
+			}
 			if err != nil {
 				return nil, BacktestSkipped{}, fmt.Errorf("evaluate backtest round trip %s %s %s: %w", item.Symbol, item.Interval, state.CloseTime.Format(time.RFC3339), err)
 			}

@@ -2,7 +2,7 @@
 
 Optional `cmd/research-walk-forward-report -verify-review` checks a captured
 walk-forward review before exporting any report bytes. Version
-`holding-review-consistency-v4` verifies agreement with **recorded summaries,
+`holding-review-consistency-v5` verifies agreement with **recorded summaries,
 metrics and captured trades**, not the correctness of their market-data
 inputs or execution model.
 It is a limited consistency check, not a trusted semantic importer or approval.
@@ -39,6 +39,9 @@ such contradictions, but does not authenticate the evidence's origin.
   every train candidate's rows, money/statistics and attribution are checked
   before rebuilding selection and train sensitivity, including unselected/empty
   candidates and windows with no winner.
+- With the frozen [execution model](research-holding-modeled-execution.md), all
+  captured train/test fills and returns are rebuilt from their captured reference
+  prices and frozen costs, with the holding generator's TAKER/TAKER convention.
 - Applied policies are derived from frozen settings. Test gate checks, reasons
   and eligibility are recomputed from captured metrics; no claimed pass is trusted.
 - Skipped/checked/failed counters, aggregate test PnL and the legacy test-only
@@ -52,6 +55,8 @@ version. It declares `scope=recorded_summaries_metrics_and_captured_ledgers` and
 `summary_version` plus `test_summaries` to distinguish full test-summary checks
 from legacy limited verification. `train_ledger_version`, `train_trades` and
 `train_summaries` distinguish checked train candidates from missing legacy rows.
+`execution_version` and `execution_trades` identify modeled execution checks,
+not authenticated historical fills or prices.
 `CHECKS_FAILED` and
 `INCONCLUSIVE` reviews can be internally consistent; successful verification
 does not convert them into a passing strategy. Verification creates no new journal
@@ -68,12 +73,15 @@ frozen algorithm, division-based summary statistics remain captured inputs after
 bounds/projection checks, not independently reconstructed statistics. The old
 producer's unversioned division precision is not invented or globally changed.
 `-require-test-statistics` together with `-verify-review` rejects such legacy
-reports before export; it does not upgrade them. Fill notional/return fields,
-fee rates, spread and slippage are hash-bound, not rebuilt from the cost model.
-A consistently fabricated report
-and ledger can still pass.
+reports before export; it does not upgrade them. Without a frozen execution model,
+fill notional/return fields, fee rates, spread and slippage remain hash-bound only.
+With that model they reconcile against captured reference prices and settings,
+not independently authenticated market observations. `-require-modeled-execution`
+rejects missing execution evidence before export. A consistently fabricated report,
+reference-input ledger and matching modeled outcomes can still pass.
 
-Market observations, feature causality, source archives, costs/fills, code/config
+Market observations, feature causality, source archives, historical fillability,
+actual exchange fee schedules, code/config
 provenance, global portfolio performance and operational safety are not replayed
 or certified. Neither this result nor a journal hash may authorize PAPER/LIVE.
 Full semantic validation and approval integration remain separate unfinished work.
@@ -88,7 +96,7 @@ bytes are never repaired, rewritten or upgraded by this check.
 
 The opt-in decoder rejects duplicate keys (including ordinary case aliases),
 unknown typed fields, excessive nesting/arrays/scalars and unsafe decimal scales
-before arithmetic. Verification v4 caps depth at 32, scalar strings at 4096 bytes,
+before arithmetic. Verification v5 caps depth at 32, scalar strings at 4096 bytes,
 numeric tokens at 1024, object fields at 256, windows at 100, train candidates at
 16, checks at 128, regime groups at 32 and combined captured train/test trades at 100000.
 Other arrays are bounded at 100000. Decimal values must have scale within +/-128

@@ -209,6 +209,10 @@ func ValidateFillInput(input FillInput) error {
 }
 
 func ValidateRoundTripInput(input RoundTripInput) error {
+	return validateRoundTripInput(input, ValidateCostModel)
+}
+
+func validateRoundTripInput(input RoundTripInput, validateCosts func(CostModel) error) error {
 	var problems []string
 	if !KnownDirection(input.Direction) {
 		problems = append(problems, "direction must be LONG or SHORT")
@@ -237,7 +241,7 @@ func ValidateRoundTripInput(input RoundTripInput) error {
 	if input.Quantity.LessThanOrEqual(decimal.Zero) {
 		problems = append(problems, "quantity must be positive")
 	}
-	if err := ValidateCostModel(input.Costs); err != nil {
+	if err := validateCosts(input.Costs); err != nil {
 		problems = append(problems, err.Error())
 	}
 	if len(problems) > 0 {

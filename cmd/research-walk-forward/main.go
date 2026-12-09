@@ -271,6 +271,7 @@ func run(ctx context.Context, args []string, out, diagnostics io.Writer) error {
 		FeatureLookback: o.lookback, CandleLimit: 1000, TradeLimit: 1000, SnapshotLimit: 100,
 		TestGates: policy, StabilityPolicy: stabilityPolicy,
 		SummaryVersion: backtest.FixedSummaryVersion, TrainLedgerVersion: app.HoldingTrainLedgerVersion,
+		ExecutionVersion: backtest.FixedExecutionVersion,
 	}
 	receipt, executeErr := executeWithReport(ctx, runner, request, out, o.reportPath, filesystem.NewReportStore(maxWalkForwardReportBytes))
 	var receiptErr error

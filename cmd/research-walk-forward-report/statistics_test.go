@@ -25,15 +25,20 @@ import (
 
 func fixedStatisticsDiagnostic(t *testing.T) research.HoldingDiagnostic {
 	t.Helper()
-	return statisticsDiagnostic(t, false)
+	return statisticsDiagnostic(t, false, false)
 }
 
 func capturedTrainDiagnostic(t *testing.T) research.HoldingDiagnostic {
 	t.Helper()
-	return statisticsDiagnostic(t, true)
+	return statisticsDiagnostic(t, true, false)
 }
 
-func statisticsDiagnostic(t *testing.T, captureTrain bool) research.HoldingDiagnostic {
+func modeledExecutionDiagnostic(t *testing.T) research.HoldingDiagnostic {
+	t.Helper()
+	return statisticsDiagnostic(t, true, true)
+}
+
+func statisticsDiagnostic(t *testing.T, captureTrain, modeledExecution bool) research.HoldingDiagnostic {
 	t.Helper()
 	legacy := archivedDiagnostic(t)
 	var r app.HoldingWalkForwardResult
@@ -44,13 +49,23 @@ func statisticsDiagnostic(t *testing.T, captureTrain bool) research.HoldingDiagn
 	if captureTrain {
 		r.Settings.TrainLedgerVersion = app.HoldingTrainLedgerVersion
 	}
+	if modeledExecution {
+		r.Settings.ExecutionVersion = backtest.FixedExecutionVersion
+	}
 	r.SettingsSHA256 = statisticsSettingsHash(t, r)
 	r.SkippedWindows, r.UncheckedWindows, r.TestNetPnL = 0, len(r.Windows), decimal.NewFromInt(2)
 	var training []research.HoldingWindowTraining
 	var statuses []research.HoldingReviewStatus
 	// Synthetic selected samples exercise archive consistency, not market causality.
 	sample := func(start, end time.Time, holding int) (app.HoldingWalkForwardSample, []research.RegimeTrade) {
-		trade, err := backtest.EvaluateRoundTrip(backtest.RoundTripInput{Direction: backtest.DirectionLong, EntryTime: start, ExitTime: start.Add(time.Duration(holding) * time.Minute), EntryMidPrice: decimal.NewFromInt(100), ExitMidPrice: decimal.NewFromInt(101), Quantity: r.Settings.Quantity, Costs: r.Settings.Costs})
+		input := backtest.RoundTripInput{Direction: backtest.DirectionLong, EntryTime: start, ExitTime: start.Add(time.Duration(holding) * time.Minute), EntryMidPrice: decimal.NewFromInt(100), ExitMidPrice: decimal.NewFromInt(101), Quantity: r.Settings.Quantity, Costs: r.Settings.Costs}
+		var trade backtest.RoundTrip
+		var err error
+		if modeledExecution {
+			trade, err = backtest.EvaluateRoundTripFixed(context.Background(), input)
+		} else {
+			trade, err = backtest.EvaluateRoundTrip(input)
+		}
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -106,6 +121,9 @@ func statisticsDiagnostic(t *testing.T, captureTrain bool) research.HoldingDiagn
 		t.Fatal(err)
 	}
 	r.ParameterStability, r.Validation = &sensitivity, &review
+	if modeledExecution {
+		return encodeStatisticsDiagnostic(t, r, "archive_modeled_execution_001", legacy.RecordedAt)
+	}
 	if captureTrain {
 		return encodeStatisticsDiagnostic(t, r, "archive_captured_train_001", legacy.RecordedAt)
 	}

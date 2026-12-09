@@ -54,7 +54,7 @@ func TestCapturedTestLedgerReconcilesGeneratedTradesCostsAndCutoffs(t *testing.T
 			}
 		}
 		proof, err := app.VerifyHoldingReviewConsistency(context.Background(), reviewDiagnostic(t, r))
-		if err != nil || proof.TestTrades != count || count != 3 || proof.Version != "holding-review-consistency-v4" || proof.SummaryVersion != "" || proof.TestSummaries != 0 {
+		if err != nil || proof.TestTrades != count || count != 3 || proof.Version != "holding-review-consistency-v5" || proof.SummaryVersion != "" || proof.TestSummaries != 0 || proof.ExecutionVersion != "" || proof.ExecutionTrades != 0 {
 			t.Fatal(proof, err)
 		}
 		if !r.Windows[0].TestTrades[0].Trade.Exit.Time.Equal(r.Windows[0].Window.TestEnd) {

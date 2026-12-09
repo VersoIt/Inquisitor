@@ -24,6 +24,7 @@ type HoldingWalkForwardRequest struct {
 	StabilityPolicy                        *domain.HoldingStabilityPolicy `json:",omitempty"`
 	SummaryVersion                         string                         `json:",omitempty"`
 	TrainLedgerVersion                     string                         `json:",omitempty"`
+	ExecutionVersion                       string                         `json:",omitempty"`
 }
 
 type HoldingWalkForwardSample struct {
@@ -233,6 +234,9 @@ func holdingSettingsFingerprint(run domain.Run, req HoldingWalkForwardRequest) (
 }
 
 func validateHoldingWalkForwardRequest(req HoldingWalkForwardRequest) error {
+	if req.ExecutionVersion != "" && (req.ExecutionVersion != backtest.FixedExecutionVersion || req.SummaryVersion != backtest.FixedSummaryVersion || req.TrainLedgerVersion != HoldingTrainLedgerVersion) {
+		return fmt.Errorf("modeled execution requires supported execution, summary and train ledger versions")
+	}
 	if req.TrainLedgerVersion != "" && (req.TrainLedgerVersion != HoldingTrainLedgerVersion || req.SummaryVersion != backtest.FixedSummaryVersion) {
 		return fmt.Errorf("captured train ledgers require supported ledger and fixed summary versions")
 	}
@@ -252,13 +256,17 @@ func validateHoldingWalkForwardRequest(req HoldingWalkForwardRequest) error {
 			return fmt.Errorf("walk-forward numeric bounds exceeded")
 		}
 	}
-	return validateBacktestRequest(BacktestRequest{RunID: req.RunID, FeatureLookback: req.FeatureLookback, HoldingPeriodCandles: req.Holdings[0], InitialEquity: req.InitialEquity, Quantity: req.Quantity, Costs: req.Costs, ResultGates: req.TestGates, CandleLimit: req.CandleLimit, TradeLimit: req.TradeLimit, SnapshotLimit: req.SnapshotLimit})
+	validateCosts := backtest.ValidateCostModel
+	if req.ExecutionVersion != "" {
+		validateCosts = backtest.ValidateFixedCostModel
+	}
+	return validateBacktestRequestWithCosts(BacktestRequest{RunID: req.RunID, FeatureLookback: req.FeatureLookback, HoldingPeriodCandles: req.Holdings[0], InitialEquity: req.InitialEquity, Quantity: req.Quantity, Costs: req.Costs, ResultGates: req.TestGates, CandleLimit: req.CandleLimit, TradeLimit: req.TradeLimit, SnapshotLimit: req.SnapshotLimit}, validateCosts)
 }
 
 func (s *Service) evaluateHoldingSample(ctx context.Context, req HoldingWalkForwardRequest, source domain.Run, start, end time.Time, holding int) (HoldingWalkForwardSample, []domain.RegimeTrade, error) {
 	run := source
 	run.WindowStart, run.WindowEnd = start, end
-	g, err := s.GenerateRuleTrades(ctx, TradeGenerationRequest{Run: run, CloseWithinWindow: true, MinRegimeCoveragePct: 100, HoldingPeriodCandles: holding, Quantity: req.Quantity, Costs: req.Costs, FeatureLookback: req.FeatureLookback, CandleLimit: req.CandleLimit, TradeLimit: req.TradeLimit, SnapshotLimit: req.SnapshotLimit})
+	g, err := s.GenerateRuleTrades(ctx, TradeGenerationRequest{Run: run, CloseWithinWindow: true, MinRegimeCoveragePct: 100, HoldingPeriodCandles: holding, Quantity: req.Quantity, Costs: req.Costs, FeatureLookback: req.FeatureLookback, CandleLimit: req.CandleLimit, TradeLimit: req.TradeLimit, SnapshotLimit: req.SnapshotLimit, ExecutionVersion: req.ExecutionVersion})
 	if err != nil {
 		return HoldingWalkForwardSample{}, nil, err
 	}

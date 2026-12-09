@@ -94,9 +94,11 @@ also reconciles the captured test ledger's hash, money/counts and attribution.
 It can also recompute complete test summaries under a
 [frozen algorithm](research-fixed-summary-statistics.md), with an opt-in strict
 export requirement. It validates internal relationships, not market provenance,
-missing legacy trades, modeled fills or approval. Version v4 now reconciles
+missing legacy trades or approval. Verification reconciles
 [captured train ledgers](research-holding-train-ledgers.md) before deriving train
 scores, selection and this review; absence in old reports remains explicit.
+Version v5 also supports a [separate modeled-execution contract](research-holding-modeled-execution.md),
+checking arithmetic over captured reference prices, not authenticating the market.
 
 Both trading-permission fields remain false, including when every scoped check
 passes. No research outcome, approval or source status is updated. This does not

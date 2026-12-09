@@ -75,6 +75,9 @@ rebuilds complete test summaries with a [frozen calculation version](research-fi
 `-require-test-statistics` requires that version instead of accepting legacy
 unrecomputed statistics. Version v4 also verifies
 [captured train ledgers](research-holding-train-ledgers.md) for all candidates;
-`-require-train-ledgers` rejects missing legacy capture before output. It does
+`-require-train-ledgers` rejects missing legacy capture before output. Version v5
+also supports [modeled execution checks](research-holding-modeled-execution.md)
+with `-require-modeled-execution`, rebuilding fills over captured references and
+frozen settings rather than attesting real exchange executions. It does
 not replay market data or reconstruct absent legacy rows, and must not be confused
 with full semantic validation or trading approval.

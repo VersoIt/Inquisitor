@@ -3,9 +3,10 @@
 New `cmd/research-walk-forward` invocations freeze
 `Settings.SummaryVersion = "fixed-32-half-away-summary-v1"` before calculating
 the settings fingerprint. Train and selected-test summaries use that algorithm.
-The selection/model version is unchanged: selection still uses exact train net
-PnL, not rounded expectancy or test outcomes. Existing cost/fill generation is
-unchanged and is not made precision-independent by this summary algorithm.
+The selection rule is unchanged: selection still uses exact train net PnL, not
+rounded expectancy or test outcomes. This summary version alone does not change
+cost/fill generation. New CLI reports now also freeze a separate
+[execution model](research-holding-modeled-execution.md).
 
 ## Calculation Contract
 
@@ -37,7 +38,7 @@ There is no CLI switch that silently regenerates an old archive with new rules.
 
 ## Archive Verification
 
-`holding-review-consistency-v4` retains the earlier ledger/hash/money checks. For the
+`holding-review-consistency-v5` retains the earlier ledger/hash/money checks. For the
 known summary version, it additionally reconstructs the complete selected-test
 `Summary` from captured test trades and compares every field. The metrics
 projection and gate/review derivations are then checked as before. With the new
@@ -66,7 +67,9 @@ to the original bytes; neither mode repairs or upgrades stored evidence.
 
 The command still needs journal SELECT only. No schema migration, source update,
 research outcome, approval or exchange operation is added. Reconciliation is not
-market replay: cost rates, modeled fills, trade returns/notionals, missing legacy ledgers,
-source causality and full provenance remain outside its scope. Neither a passing
+market replay: the separate execution contract reconstructs modeled fills/returns
+from captured references/settings, not historical fillability or actual exchange
+fee schedules. Missing legacy ledgers, source causality and full provenance remain
+outside its scope. Neither a passing
 consistency check nor a statistically reconstructed summary authorizes PAPER/LIVE.
 The rejected frozen experiment and historical 72/128 audit are unchanged.

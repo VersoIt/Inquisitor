@@ -126,6 +126,10 @@ rejects legacy unversioned statistics instead of implying they were recalculated
 New CLI reports also [capture every train candidate's ledger](docs/research-holding-train-ledgers.md).
 Verification v4 checks these before rebuilding train selection and review;
 `-require-train-ledgers` rejects archives with no captured train evidence.
+New reports also freeze an [exact execution-cost model](docs/research-holding-modeled-execution.md).
+Verification v5 reconstructs captured train/test fills and returns from reference
+prices/settings; `-require-modeled-execution` rejects legacy missing evidence.
+This is model reconciliation, not proof that historical fills were achievable.
 This does not certify their data provenance or enable trading.
 
 ## Current Scope

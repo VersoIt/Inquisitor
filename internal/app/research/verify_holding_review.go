@@ -14,7 +14,7 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-const HoldingReviewConsistencyVersion = "holding-review-consistency-v4"
+const HoldingReviewConsistencyVersion = "holding-review-consistency-v5"
 
 type HoldingReviewConsistency struct {
 	Version            string
@@ -29,10 +29,12 @@ type HoldingReviewConsistency struct {
 	TrainLedgerVersion string
 	TrainTrades        int
 	TrainSummaries     int
+	ExecutionVersion   string
+	ExecutionTrades    int
 }
 
 // VerifyHoldingReviewConsistency checks summaries, metrics and captured trade rows.
-// It reconciles captured ledgers, not market provenance or modeled fills.
+// Modeled execution is checked over captured mids, not authenticated market data.
 func VerifyHoldingReviewConsistency(ctx context.Context, d domain.HoldingDiagnostic) (HoldingReviewConsistency, error) {
 	if err := ctx.Err(); err != nil {
 		return HoldingReviewConsistency{}, err
@@ -201,6 +203,10 @@ func VerifyHoldingReviewConsistency(ctx context.Context, d domain.HoldingDiagnos
 	if err := ctx.Err(); err != nil {
 		return HoldingReviewConsistency{}, err
 	}
+	executionTrades := 0
+	if r.Settings.ExecutionVersion != "" {
+		executionTrades = trainTrades + testTrades
+	}
 	return HoldingReviewConsistency{
 		Version: HoldingReviewConsistencyVersion, DiagnosticID: d.DiagnosticID,
 		ReportSHA256: d.ReportSHA256, SettingsSHA256: hash, ReviewStatus: review.Status,
@@ -208,6 +214,7 @@ func VerifyHoldingReviewConsistency(ctx context.Context, d domain.HoldingDiagnos
 		SummaryVersion: r.Settings.SummaryVersion, TestSummaries: testSummaries,
 		TrainLedgerVersion: r.Settings.TrainLedgerVersion,
 		TrainTrades:        trainTrades, TrainSummaries: trainSummaries,
+		ExecutionVersion: r.Settings.ExecutionVersion, ExecutionTrades: executionTrades,
 	}, nil
 }
 

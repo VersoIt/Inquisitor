@@ -14,7 +14,7 @@ holdout, embargo or broader strategy search is implied by storing the ledger.
 
 ## Verification Contract
 
-Consistency version `holding-review-consistency-v4` verifies each captured train
+Consistency version `holding-review-consistency-v5` verifies each captured train
 ledger **before** deriving its train score and rebuilding selection, sensitivity
 and review. The common train/test checker verifies:
 
@@ -67,7 +67,9 @@ before market-data access. No migration or source/status write is required.
 
 This checks internal consistency of captured evidence, not its authenticity.
 A coherently fabricated ledger and matching claims can still pass. It does not
-rebuild signals/features from durable market observations, reconstruct modeled
-fills/cost rates or certify source/code provenance. Train/test permission flags
+rebuild signals/features from durable market observations or certify source/code
+provenance. New reports with a separate [execution version](research-holding-modeled-execution.md)
+also reconstruct modeled fills from captured reference prices/costs, not observed
+historical fillability. Train/test permission flags
 remain false; no research approval or PAPER/LIVE authority is created. The frozen
 rejected experiment and historical 72/128 specification audit remain unchanged.

@@ -249,7 +249,7 @@ func TestRequiredStatisticsExportUsesJournalOnlyRoleAndLeavesEvidenceUnchanged(t
 		t.Fatal(err)
 	}
 	journal := postgres.NewHoldingDiagnosticRepository(db)
-	archives := []research.HoldingDiagnostic{fixedStatisticsDiagnostic(t), archivedDiagnostic(t), capturedTrainDiagnostic(t)}
+	archives := []research.HoldingDiagnostic{fixedStatisticsDiagnostic(t), archivedDiagnostic(t), capturedTrainDiagnostic(t), modeledExecutionDiagnostic(t)}
 	for _, d := range archives {
 		if _, err := journal.RecordHoldingDiagnostic(ctx, d); err != nil {
 			t.Fatal(err)
@@ -257,15 +257,18 @@ func TestRequiredStatisticsExportUsesJournalOnlyRoleAndLeavesEvidenceUnchanged(t
 	}
 	t.Setenv("DATABASE_DSN", journalReaderDSN(t, db, dsn))
 	for _, tc := range []struct {
-		index                 int
-		requireTrain, success bool
-	}{{0, false, true}, {1, false, false}, {2, true, true}, {0, true, false}} {
+		index                                   int
+		requireTrain, requireExecution, success bool
+	}{{0, false, false, true}, {1, false, false, false}, {2, true, false, true}, {0, true, false, false}, {3, true, true, true}, {2, true, true, false}} {
 		d := archives[tc.index]
 		path := filepath.Join(t.TempDir(), "strict-report.json")
 		var out, diag bytes.Buffer
 		args := []string{"-config", filepath.Join("..", "..", "configs", "config.example.yaml"), "-diagnostic-id", d.DiagnosticID, "-expected-sha256", d.ReportSHA256, "-verify-review", "-require-test-statistics", "-report-path", path}
 		if tc.requireTrain {
 			args = append(args, "-require-train-ledgers")
+		}
+		if tc.requireExecution {
+			args = append(args, "-require-modeled-execution")
 		}
 		err := run(ctx, args, &out, &diag)
 		if tc.success {
@@ -274,6 +277,9 @@ func TestRequiredStatisticsExportUsesJournalOnlyRoleAndLeavesEvidenceUnchanged(t
 			}
 			if tc.requireTrain && (!strings.Contains(diag.String(), "train_trades=4") || !strings.Contains(diag.String(), "train_summaries=4")) {
 				t.Fatal("train verification scope lost", diag.String())
+			}
+			if tc.requireExecution && !strings.Contains(diag.String(), "execution_trades=6") {
+				t.Fatal("modeled execution coverage lost", diag.String())
 			}
 			file, err := os.ReadFile(path)
 			if err != nil || !bytes.Equal(file, d.ReportJSON) {
@@ -292,7 +298,7 @@ func TestRequiredStatisticsExportUsesJournalOnlyRoleAndLeavesEvidenceUnchanged(t
 			t.Fatal("strict export changed archive", err)
 		}
 	}
-	for table, expected := range map[string]int{"research_holding_diagnostics": 3, "research_results": 0, "paper_strategy_approvals": 0} {
+	for table, expected := range map[string]int{"research_holding_diagnostics": 4, "research_results": 0, "paper_strategy_approvals": 0} {
 		var count int
 		if err := db.QueryRowContext(ctx, "SELECT count(*) FROM "+table).Scan(&count); err != nil || count != expected {
 			t.Fatal("strict export changed lifecycle journals", table, count, err)

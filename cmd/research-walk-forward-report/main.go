@@ -24,6 +24,7 @@ type options struct {
 	verifyReview                                         bool
 	requireTestStatistics                                bool
 	requireTrainLedgers                                  bool
+	requireModeledExecution                              bool
 }
 
 func optionFlags(o *options) *flag.FlagSet {
@@ -37,6 +38,7 @@ func optionFlags(o *options) *flag.FlagSet {
 	f.BoolVar(&o.verifyReview, "verify-review", false, "verify captured review consistency before export; not market-data replay or trading approval")
 	f.BoolVar(&o.requireTestStatistics, "require-test-statistics", false, "require frozen/recomputed test summary statistics; requires -verify-review")
 	f.BoolVar(&o.requireTrainLedgers, "require-train-ledgers", false, "require captured/recomputed train ledgers and summaries for every candidate; requires -verify-review")
+	f.BoolVar(&o.requireModeledExecution, "require-modeled-execution", false, "require frozen/recomputed executions over captured mids; requires -verify-review")
 	return f
 }
 
@@ -60,6 +62,9 @@ func parseOptions(args []string) (options, error) {
 	}
 	if o.requireTrainLedgers && !o.verifyReview {
 		return options{}, fmt.Errorf("require-train-ledgers requires verify-review")
+	}
+	if o.requireModeledExecution && !o.verifyReview {
+		return options{}, fmt.Errorf("require-modeled-execution requires verify-review")
 	}
 	pinRequested := false
 	f.Visit(func(f *flag.Flag) { pinRequested = pinRequested || f.Name == "expected-sha256" })
@@ -88,6 +93,9 @@ type outputReceipts struct {
 }
 
 func execute(ctx context.Context, reader research.HoldingDiagnosticReader, o options, out io.Writer, publisher reportPublisher) (outputReceipts, error) {
+	if o.requireModeledExecution && !o.verifyReview {
+		return outputReceipts{}, fmt.Errorf("require-modeled-execution requires verify-review")
+	}
 	if o.requireTrainLedgers && !o.verifyReview {
 		return outputReceipts{}, fmt.Errorf("require-train-ledgers requires verify-review")
 	}
@@ -112,6 +120,9 @@ func execute(ctx context.Context, reader research.HoldingDiagnosticReader, o opt
 		}
 		if o.requireTrainLedgers && proof.TrainLedgerVersion != app.HoldingTrainLedgerVersion {
 			return outputReceipts{}, fmt.Errorf("archive lacks frozen train ledgers; plain or limited verified export remains available")
+		}
+		if o.requireModeledExecution && proof.ExecutionVersion != backtest.FixedExecutionVersion {
+			return outputReceipts{}, fmt.Errorf("archive lacks frozen modeled execution; plain or limited verified export remains available")
 		}
 		receipts.Review = &proof
 	}
@@ -198,9 +209,9 @@ func writeReceipts(out io.Writer, r outputReceipts) error {
 		p := r.Review
 		line := fmt.Sprintf("walk-forward review consistency verified: version=%s scope=recorded_summaries_metrics_and_captured_ledgers "+
 			"id=%q sha256=%s review_status=%s windows=%d test_trades=%d summary_version=%q test_summaries=%d "+
-			"train_ledger_version=%q train_trades=%d train_summaries=%d\n",
+			"train_ledger_version=%q train_trades=%d train_summaries=%d execution_version=%q execution_trades=%d\n",
 			p.Version, p.DiagnosticID, p.ReportSHA256, p.ReviewStatus, p.Windows, p.TestTrades,
-			p.SummaryVersion, p.TestSummaries, p.TrainLedgerVersion, p.TrainTrades, p.TrainSummaries)
+			p.SummaryVersion, p.TestSummaries, p.TrainLedgerVersion, p.TrainTrades, p.TrainSummaries, p.ExecutionVersion, p.ExecutionTrades)
 		reviewErr = writeArchivedBytes(context.Background(), out, []byte(line))
 	}
 	return errors.Join(loadErr, fileErr, reviewErr)

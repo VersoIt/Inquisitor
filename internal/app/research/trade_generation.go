@@ -15,6 +15,7 @@ import (
 
 type TradeGenerationRequest struct {
 	CloseWithinWindow bool
+	ExecutionVersion  string
 
 	Run                  domainresearch.Run
 	Symbol               string
@@ -32,7 +33,8 @@ type TradeGenerationRequest struct {
 }
 
 type TradeGenerationResult struct {
-	BoundaryVersion string `json:",omitempty"`
+	BoundaryVersion  string `json:",omitempty"`
+	ExecutionVersion string `json:",omitempty"`
 
 	Symbol             string
 	Interval           string
@@ -101,6 +103,7 @@ func (s *Service) GenerateRuleTrades(ctx context.Context, req TradeGenerationReq
 		minCoverage = defaultMinRegimeCoveragePct
 	}
 	result := TradeGenerationResult{
+		ExecutionVersion:   req.ExecutionVersion,
 		Symbol:             symbol,
 		Interval:           interval,
 		Coverage:           coverage,
@@ -125,7 +128,7 @@ func (s *Service) GenerateRuleTrades(ctx context.Context, req TradeGenerationReq
 		SnapshotLimit:        req.SnapshotLimit,
 		Runtime:              req.Runtime,
 		UseRuntimeState:      req.UseRuntimeState,
-	})
+	}, req.ExecutionVersion)
 	if err != nil {
 		return TradeGenerationResult{}, err
 	}
@@ -139,6 +142,12 @@ func (s *Service) GenerateRuleTrades(ctx context.Context, req TradeGenerationReq
 }
 
 func validateTradeGenerationRequest(req TradeGenerationRequest) error {
+	if req.ExecutionVersion != "" && req.ExecutionVersion != domainbacktest.FixedExecutionVersion {
+		return fmt.Errorf("unsupported trade execution version")
+	}
+	if req.ExecutionVersion != "" && (req.Quantity.Exponent() < -128 || req.Quantity.Exponent() > 128 || req.Quantity.Coefficient().BitLen() > 2048) {
+		return fmt.Errorf("fixed execution quantity numeric bounds exceeded")
+	}
 	featureLookback := req.FeatureLookback
 	if featureLookback == 0 {
 		featureLookback = defaultRuleEvaluationFeatureLookback
@@ -158,7 +167,11 @@ func validateTradeGenerationRequest(req TradeGenerationRequest) error {
 	if req.CandleLimit < 0 || req.TradeLimit < 0 || req.SnapshotLimit < 0 {
 		return fmt.Errorf("feature limits must be non-negative")
 	}
-	if err := domainbacktest.ValidateCostModel(req.Costs); err != nil {
+	validateCosts := domainbacktest.ValidateCostModel
+	if req.ExecutionVersion != "" {
+		validateCosts = domainbacktest.ValidateFixedCostModel
+	}
+	if err := validateCosts(req.Costs); err != nil {
 		return err
 	}
 	return nil

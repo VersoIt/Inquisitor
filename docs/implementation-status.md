@@ -136,6 +136,16 @@ prevents silent truncation and unbounded row growth. Durable market/feature inpu
 replay, fill/provenance certification and admission integration remain open; no
 whole historical audit row is reclassified by this slice.
 
+New CLI reports now freeze a separate [exact modeled-execution version](research-holding-modeled-execution.md).
+Price impact/fees use exact decimal arithmetic and return has explicit 32-place
+rounding. Consistency v5 reconstructs all captured train/test fills, notional and
+return from frozen costs and captured reference prices; strict
+`-require-modeled-execution` export refuses missing legacy evidence. Original
+unversioned fill/backtest APIs and frozen experiment artifacts remain unchanged.
+This does not authenticate market prices, historical fillability, feature causality
+or actual exchange fees, and does not add approval/admission authority. The
+historical 72/128 audit remains unchanged.
+
 Delivery priority: finish the original specification in verified vertical slices,
 without confusing completed infrastructure with a profitable strategy. Admission
 to paper/live remains subject to the original research and safety gates.
