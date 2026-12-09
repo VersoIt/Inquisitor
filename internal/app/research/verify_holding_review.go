@@ -14,23 +14,27 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-const HoldingReviewConsistencyVersion = "holding-review-consistency-v5"
+const HoldingReviewConsistencyVersion = "holding-review-consistency-v6"
 
 type HoldingReviewConsistency struct {
-	Version            string
-	DiagnosticID       string
-	ReportSHA256       string
-	SettingsSHA256     string
-	ReviewStatus       domain.HoldingReviewStatus
-	Windows            int
-	TestTrades         int
-	SummaryVersion     string
-	TestSummaries      int
-	TrainLedgerVersion string
-	TrainTrades        int
-	TrainSummaries     int
-	ExecutionVersion   string
-	ExecutionTrades    int
+	Version               string
+	DiagnosticID          string
+	ReportSHA256          string
+	SettingsSHA256        string
+	ReviewStatus          domain.HoldingReviewStatus
+	Windows               int
+	TestTrades            int
+	SummaryVersion        string
+	TestSummaries         int
+	TrainLedgerVersion    string
+	TrainTrades           int
+	TrainSummaries        int
+	ExecutionVersion      string
+	ExecutionTrades       int
+	CandleArchiveVersion  string
+	CandleArchiveSHA256   string
+	SourceCandles         int
+	CandleReferenceTrades int
 }
 
 // VerifyHoldingReviewConsistency checks summaries, metrics and captured trade rows.
@@ -207,6 +211,15 @@ func VerifyHoldingReviewConsistency(ctx context.Context, d domain.HoldingDiagnos
 	if r.Settings.ExecutionVersion != "" {
 		executionTrades = trainTrades + testTrades
 	}
+	references, err := verifyHoldingReportCandleReferences(ctx, r)
+	if err != nil {
+		return HoldingReviewConsistency{}, err
+	}
+	var archiveHash string
+	sourceCandles := 0
+	if r.CandleArchive != nil {
+		archiveHash, sourceCandles = r.CandleArchive.SHA256, len(r.CandleArchive.Candles)
+	}
 	return HoldingReviewConsistency{
 		Version: HoldingReviewConsistencyVersion, DiagnosticID: d.DiagnosticID,
 		ReportSHA256: d.ReportSHA256, SettingsSHA256: hash, ReviewStatus: review.Status,
@@ -215,6 +228,8 @@ func VerifyHoldingReviewConsistency(ctx context.Context, d domain.HoldingDiagnos
 		TrainLedgerVersion: r.Settings.TrainLedgerVersion,
 		TrainTrades:        trainTrades, TrainSummaries: trainSummaries,
 		ExecutionVersion: r.Settings.ExecutionVersion, ExecutionTrades: executionTrades,
+		CandleArchiveVersion: r.Settings.CandleArchiveVersion, CandleArchiveSHA256: archiveHash,
+		SourceCandles: sourceCandles, CandleReferenceTrades: references,
 	}, nil
 }
 

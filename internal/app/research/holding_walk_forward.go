@@ -25,6 +25,7 @@ type HoldingWalkForwardRequest struct {
 	SummaryVersion                         string                         `json:",omitempty"`
 	TrainLedgerVersion                     string                         `json:",omitempty"`
 	ExecutionVersion                       string                         `json:",omitempty"`
+	CandleArchiveVersion                   string                         `json:",omitempty"`
 }
 
 type HoldingWalkForwardSample struct {
@@ -56,6 +57,7 @@ type HoldingWalkForwardResult struct {
 	SourceSnapshot     *domain.SourceReadSnapshot        `json:",omitempty"`
 	ParameterStability *domain.HoldingParameterStability `json:",omitempty"`
 	Validation         *domain.HoldingWalkForwardReview  `json:",omitempty"`
+	CandleArchive      *domain.HoldingCandleArchive      `json:",omitempty"`
 
 	Version                                                        string
 	SourceRun                                                      domain.Run
@@ -129,6 +131,12 @@ func (s *Service) EvaluateHoldingWalkForward(ctx context.Context, req HoldingWal
 			"later train windows may include earlier test history; this is rolling validation, not a permanent holdout",
 			"optional predeclared holding-neighborhood checks are scoped diagnostics, not full stability approval or embargo",
 		}}
+	if req.CandleArchiveVersion != "" {
+		result.CandleArchive, err = s.captureHoldingCandles(ctx, run)
+		if err != nil {
+			return HoldingWalkForwardResult{}, err
+		}
+	}
 	var trainingEvidence []domain.HoldingWindowTraining
 	var ledgerBudget holdingLedgerBudget
 	for _, window := range windows {
@@ -222,6 +230,9 @@ func (s *Service) EvaluateHoldingWalkForward(ctx context.Context, req HoldingWal
 		return HoldingWalkForwardResult{}, err
 	}
 	result.Validation = &review
+	if _, err := verifyHoldingReportCandleReferences(ctx, result); err != nil {
+		return HoldingWalkForwardResult{}, err
+	}
 	return result, nil
 }
 
@@ -234,6 +245,9 @@ func holdingSettingsFingerprint(run domain.Run, req HoldingWalkForwardRequest) (
 }
 
 func validateHoldingWalkForwardRequest(req HoldingWalkForwardRequest) error {
+	if req.CandleArchiveVersion != "" && (req.CandleArchiveVersion != domain.HoldingCandleArchiveVersion || req.ExecutionVersion != backtest.FixedExecutionVersion) {
+		return fmt.Errorf("candle archive requires supported archive and modeled execution versions")
+	}
 	if req.ExecutionVersion != "" && (req.ExecutionVersion != backtest.FixedExecutionVersion || req.SummaryVersion != backtest.FixedSummaryVersion || req.TrainLedgerVersion != HoldingTrainLedgerVersion) {
 		return fmt.Errorf("modeled execution requires supported execution, summary and train ledger versions")
 	}

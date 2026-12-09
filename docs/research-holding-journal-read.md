@@ -78,6 +78,8 @@ unrecomputed statistics. Version v4 also verifies
 `-require-train-ledgers` rejects missing legacy capture before output. Version v5
 also supports [modeled execution checks](research-holding-modeled-execution.md)
 with `-require-modeled-execution`, rebuilding fills over captured references and
-frozen settings rather than attesting real exchange executions. It does
+frozen settings rather than attesting real exchange executions. Version v6 also
+supports [archived source-candle checks](research-holding-candle-archive.md) with
+`-require-source-candles`, without access to the current source tables. It does
 not replay market data or reconstruct absent legacy rows, and must not be confused
 with full semantic validation or trading approval.

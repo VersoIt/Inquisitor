@@ -249,7 +249,7 @@ func TestRequiredStatisticsExportUsesJournalOnlyRoleAndLeavesEvidenceUnchanged(t
 		t.Fatal(err)
 	}
 	journal := postgres.NewHoldingDiagnosticRepository(db)
-	archives := []research.HoldingDiagnostic{fixedStatisticsDiagnostic(t), archivedDiagnostic(t), capturedTrainDiagnostic(t), modeledExecutionDiagnostic(t)}
+	archives := []research.HoldingDiagnostic{fixedStatisticsDiagnostic(t), archivedDiagnostic(t), capturedTrainDiagnostic(t), modeledExecutionDiagnostic(t), sourceCandleDiagnostic(t)}
 	for _, d := range archives {
 		if _, err := journal.RecordHoldingDiagnostic(ctx, d); err != nil {
 			t.Fatal(err)
@@ -257,29 +257,33 @@ func TestRequiredStatisticsExportUsesJournalOnlyRoleAndLeavesEvidenceUnchanged(t
 	}
 	t.Setenv("DATABASE_DSN", journalReaderDSN(t, db, dsn))
 	for _, tc := range []struct {
-		index                                   int
-		requireTrain, requireExecution, success bool
-	}{{0, false, false, true}, {1, false, false, false}, {2, true, false, true}, {0, true, false, false}, {3, true, true, true}, {2, true, true, false}} {
+		index   int
+		strict  []string
+		success bool
+	}{
+		{0, nil, true}, {1, nil, false},
+		{2, []string{"-require-train-ledgers"}, true}, {0, []string{"-require-train-ledgers"}, false},
+		{3, []string{"-require-train-ledgers", "-require-modeled-execution"}, true}, {2, []string{"-require-modeled-execution"}, false},
+		{4, []string{"-require-source-candles"}, true}, {3, []string{"-require-source-candles"}, false},
+	} {
 		d := archives[tc.index]
 		path := filepath.Join(t.TempDir(), "strict-report.json")
 		var out, diag bytes.Buffer
 		args := []string{"-config", filepath.Join("..", "..", "configs", "config.example.yaml"), "-diagnostic-id", d.DiagnosticID, "-expected-sha256", d.ReportSHA256, "-verify-review", "-require-test-statistics", "-report-path", path}
-		if tc.requireTrain {
-			args = append(args, "-require-train-ledgers")
-		}
-		if tc.requireExecution {
-			args = append(args, "-require-modeled-execution")
-		}
+		args = append(args, tc.strict...)
 		err := run(ctx, args, &out, &diag)
 		if tc.success {
 			if err != nil || !bytes.Equal(out.Bytes(), d.ReportJSON) || !strings.Contains(diag.String(), "test_summaries=2") || !strings.Contains(diag.String(), "test_trades=2") {
 				t.Fatal("journal-only strict export failed", diag.String(), err)
 			}
-			if tc.requireTrain && (!strings.Contains(diag.String(), "train_trades=4") || !strings.Contains(diag.String(), "train_summaries=4")) {
+			if tc.index >= 2 && (!strings.Contains(diag.String(), "train_trades=4") || !strings.Contains(diag.String(), "train_summaries=4")) {
 				t.Fatal("train verification scope lost", diag.String())
 			}
-			if tc.requireExecution && !strings.Contains(diag.String(), "execution_trades=6") {
+			if tc.index >= 3 && !strings.Contains(diag.String(), "execution_trades=6") {
 				t.Fatal("modeled execution coverage lost", diag.String())
+			}
+			if tc.index == 4 && (!strings.Contains(diag.String(), "source_candles=1440") || !strings.Contains(diag.String(), "candle_reference_trades=6")) {
+				t.Fatal("source candle coverage lost", diag.String())
 			}
 			file, err := os.ReadFile(path)
 			if err != nil || !bytes.Equal(file, d.ReportJSON) {
@@ -298,7 +302,7 @@ func TestRequiredStatisticsExportUsesJournalOnlyRoleAndLeavesEvidenceUnchanged(t
 			t.Fatal("strict export changed archive", err)
 		}
 	}
-	for table, expected := range map[string]int{"research_holding_diagnostics": 4, "research_results": 0, "paper_strategy_approvals": 0} {
+	for table, expected := range map[string]int{"research_holding_diagnostics": 5, "research_results": 0, "paper_strategy_approvals": 0} {
 		var count int
 		if err := db.QueryRowContext(ctx, "SELECT count(*) FROM "+table).Scan(&count); err != nil || count != expected {
 			t.Fatal("strict export changed lifecycle journals", table, count, err)

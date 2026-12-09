@@ -42,12 +42,15 @@ experiment are not silently migrated to this model.
 
 ## Verification And Recovery
 
-Consistency version `holding-review-consistency-v5` first rebuilds each captured
+Consistency verification first rebuilds each captured
 train/test trade from its direction, reference prices and timestamps, plus frozen
 quantity and costs, using TAKER/TAKER. It compares all round-trip/fill fields,
 including fee BPS, spread, slippage, notional and return, then performs the existing
 ledger hash, money/statistics, selection/sensitivity and review reconciliation.
 The generator's execution version is also exposed in `TradeGenerationResult`.
+Version v6 can additionally reconcile reference prices against a
+[persisted execution-candle series](research-holding-candle-archive.md). That
+series is now included by the CLI but does not authenticate provider data.
 
 Receipts expose `execution_version` and `execution_trades` (number of complete
 round trips reconstructed across all train/test samples, including unselected

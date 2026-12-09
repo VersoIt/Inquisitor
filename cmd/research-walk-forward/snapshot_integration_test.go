@@ -97,7 +97,12 @@ func TestSnapshotCommandUsesRealFeatureSourcesWithoutPoolFallback(t *testing.T) 
 	// the production feature/research wiring would block until the deadline.
 	db.SetMaxOpenConns(1)
 	var output bytes.Buffer
-	err = execute(ctx, newSnapshotHoldingRunner(db, appfeatures.DefaultServiceConfig()), app.HoldingWalkForwardRequest{RunID: r.RunID, TrainBars: 2, TestBars: 2, MinTrainTrades: 1, Holdings: []int{1, 2}, InitialEquity: decimal.NewFromInt(1000), Quantity: decimal.NewFromInt(1), Costs: costs}, &output)
+	err = execute(ctx, newSnapshotHoldingRunner(db, appfeatures.DefaultServiceConfig()), app.HoldingWalkForwardRequest{
+		RunID: r.RunID, TrainBars: 2, TestBars: 2, MinTrainTrades: 1, Holdings: []int{1, 2},
+		InitialEquity: decimal.NewFromInt(1000), Quantity: decimal.NewFromInt(1), Costs: costs,
+		SummaryVersion: backtest.FixedSummaryVersion, TrainLedgerVersion: app.HoldingTrainLedgerVersion,
+		ExecutionVersion: backtest.FixedExecutionVersion, CandleArchiveVersion: research.HoldingCandleArchiveVersion,
+	}, &output)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +124,7 @@ func TestSnapshotCommandUsesRealFeatureSourcesWithoutPoolFallback(t *testing.T) 
 		t.Fatal(err)
 	}
 	proof, err := app.VerifyHoldingReviewConsistency(ctx, archive)
-	if err != nil || proof.TestTrades < 2 || proof.Version != app.HoldingReviewConsistencyVersion || proof.TestSummaries != 0 {
+	if err != nil || proof.TestTrades < 2 || proof.Version != app.HoldingReviewConsistencyVersion || proof.TestSummaries != 2 || proof.SourceCandles != 6 || proof.CandleReferenceTrades != proof.TrainTrades+proof.TestTrades {
 		t.Fatal("real feature test ledger did not reconcile", proof, err)
 	}
 	if report.Validation == nil || report.Validation.Status != research.HoldingInconclusive || report.Validation.Stability != nil {
@@ -269,6 +274,9 @@ func TestSnapshotCommandUsesRealFeatureSourcesWithoutPoolFallback(t *testing.T) 
 		}
 		if saved.Settings.ExecutionVersion != backtest.FixedExecutionVersion || verified.ExecutionVersion != backtest.FixedExecutionVersion || verified.ExecutionTrades != verified.TrainTrades+verified.TestTrades {
 			t.Fatal("CLI did not freeze/reconcile modeled execution", verified)
+		}
+		if saved.CandleArchive == nil || verified.SourceCandles != 6 || verified.CandleReferenceTrades != verified.ExecutionTrades || verified.CandleArchiveSHA256 != saved.CandleArchive.SHA256 {
+			t.Fatal("CLI did not archive complete snapshot candles or bind prices", verified)
 		}
 		// Both winners lie at the declared two-candidate grid edges, so the
 		// required +/-1 neighborhood cannot be certified from these sources.

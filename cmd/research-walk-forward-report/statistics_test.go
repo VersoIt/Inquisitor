@@ -17,6 +17,7 @@ import (
 
 	app "github.com/VersoIt/Inquisitor/internal/app/research"
 	"github.com/VersoIt/Inquisitor/internal/backtest"
+	"github.com/VersoIt/Inquisitor/internal/marketdata"
 	"github.com/VersoIt/Inquisitor/internal/regime"
 	"github.com/VersoIt/Inquisitor/internal/research"
 	"github.com/VersoIt/Inquisitor/internal/storage/filesystem"
@@ -36,6 +37,31 @@ func capturedTrainDiagnostic(t *testing.T) research.HoldingDiagnostic {
 func modeledExecutionDiagnostic(t *testing.T) research.HoldingDiagnostic {
 	t.Helper()
 	return statisticsDiagnostic(t, true, true)
+}
+
+func sourceCandleDiagnostic(t *testing.T) research.HoldingDiagnostic {
+	t.Helper()
+	d := modeledExecutionDiagnostic(t)
+	var r app.HoldingWalkForwardResult
+	if err := json.Unmarshal(d.ReportJSON, &r); err != nil {
+		t.Fatal(err)
+	}
+	r.Settings.CandleArchiveVersion = research.HoldingCandleArchiveVersion
+	r.SettingsSHA256 = statisticsSettingsHash(t, r)
+	duration, err := marketdata.IntervalDuration(r.Plan.Interval)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rows []marketdata.Candle
+	for at := r.SourceRun.WindowStart; at.Before(r.SourceRun.WindowEnd); at = at.Add(duration) {
+		rows = append(rows, marketdata.Candle{Exchange: r.SourceRun.Exchange, Category: r.SourceRun.Category, Symbol: r.SourceRun.Symbols[0], Interval: r.Plan.Interval, OpenTime: at, CloseTime: at.Add(duration), Open: decimal.NewFromInt(100), High: decimal.NewFromInt(102), Low: decimal.NewFromInt(99), Close: decimal.NewFromInt(101), Volume: decimal.NewFromInt(1), Turnover: decimal.NewFromInt(101), IsClosed: true})
+	}
+	a, err := research.NewHoldingCandleArchive(context.Background(), r.SourceRun, rows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.CandleArchive = &a
+	return encodeStatisticsDiagnostic(t, r, "archive_source_candles_001", d.RecordedAt)
 }
 
 func statisticsDiagnostic(t *testing.T, captureTrain, modeledExecution bool) research.HoldingDiagnostic {

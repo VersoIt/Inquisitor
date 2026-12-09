@@ -22,6 +22,15 @@ func TestHoldingLedgerBudgetCannotOverflowOrPublishExcessRows(t *testing.T) {
 	}
 }
 
+func TestHoldingJSONSourceCandleBudgetCountsUnicodeAliasesBeforeTypedDecode(t *testing.T) {
+	raw := `{"A":{"Candles":[` + strings.Repeat(`{},`, 49999) + `{}]},"B":{"Candle\u017f":[` + strings.Repeat(`{},`, 50000) + `{}]}}`
+	d := json.NewDecoder(strings.NewReader(raw))
+	d.UseNumber()
+	if err := checkHoldingJSONValue(context.Background(), d, "", 0, new(holdingJSONBudget)); err == nil || !strings.Contains(err.Error(), "source candles exceed verification limit") {
+		t.Fatal("source candle budget bypassed through alias or second array", err)
+	}
+}
+
 func TestHoldingJSONLedgerBudgetIsSharedAcrossTrainTestAndUnicodeAliases(t *testing.T) {
 	array := func(n int) string {
 		if n == 0 {

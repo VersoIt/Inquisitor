@@ -2,7 +2,7 @@
 
 Optional `cmd/research-walk-forward-report -verify-review` checks a captured
 walk-forward review before exporting any report bytes. Version
-`holding-review-consistency-v5` verifies agreement with **recorded summaries,
+`holding-review-consistency-v6` verifies agreement with **recorded summaries,
 metrics and captured trades**, not the correctness of their market-data
 inputs or execution model.
 It is a limited consistency check, not a trusted semantic importer or approval.
@@ -42,6 +42,9 @@ such contradictions, but does not authenticate the evidence's origin.
 - With the frozen [execution model](research-holding-modeled-execution.md), all
   captured train/test fills and returns are rebuilt from their captured reference
   prices and frozen costs, with the holding generator's TAKER/TAKER convention.
+- With the frozen [execution-candle archive](research-holding-candle-archive.md),
+  the complete source candle series and its digest are validated, and every
+  captured train/test reference price is checked against its entry open/exit close.
 - Applied policies are derived from frozen settings. Test gate checks, reasons
   and eligibility are recomputed from captured metrics; no claimed pass is trusted.
 - Skipped/checked/failed counters, aggregate test PnL and the legacy test-only
@@ -57,6 +60,8 @@ from legacy limited verification. `train_ledger_version`, `train_trades` and
 `train_summaries` distinguish checked train candidates from missing legacy rows.
 `execution_version` and `execution_trades` identify modeled execution checks,
 not authenticated historical fills or prices.
+`candle_archive_version`, `candle_archive_sha256`, `source_candles` and
+`candle_reference_trades` identify captured price inputs and their checked use.
 `CHECKS_FAILED` and
 `INCONCLUSIVE` reviews can be internally consistent; successful verification
 does not convert them into a passing strategy. Verification creates no new journal
@@ -78,7 +83,10 @@ fill notional/return fields, fee rates, spread and slippage remain hash-bound on
 With that model they reconcile against captured reference prices and settings,
 not independently authenticated market observations. `-require-modeled-execution`
 rejects missing execution evidence before export. A consistently fabricated report,
-reference-input ledger and matching modeled outcomes can still pass.
+reference-input ledger and matching modeled outcomes can still pass. New candle
+archives let references reconcile with a persisted candle series; they do not
+authenticate its provider or independently replay features. `-require-source-candles`
+rejects missing legacy price inputs before export.
 
 Market observations, feature causality, source archives, historical fillability,
 actual exchange fee schedules, code/config
@@ -96,9 +104,10 @@ bytes are never repaired, rewritten or upgraded by this check.
 
 The opt-in decoder rejects duplicate keys (including ordinary case aliases),
 unknown typed fields, excessive nesting/arrays/scalars and unsafe decimal scales
-before arithmetic. Verification v5 caps depth at 32, scalar strings at 4096 bytes,
+before arithmetic. Verification v6 caps depth at 32, scalar strings at 4096 bytes,
 numeric tokens at 1024, object fields at 256, windows at 100, train candidates at
 16, checks at 128, regime groups at 32 and combined captured train/test trades at 100000.
+Source candles have a separate global 100000-row cap.
 Other arrays are bounded at 100000. Decimal values must have scale within +/-128
 and coefficient size at most 2048 bits; metric text is bounded fixed-point input.
 These are stricter than plain archive export and may reject unusual otherwise

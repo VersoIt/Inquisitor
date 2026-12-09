@@ -146,6 +146,15 @@ This does not authenticate market prices, historical fillability, feature causal
 or actual exchange fees, and does not add approval/admission authority. The
 historical 72/128 audit remains unchanged.
 
+New CLI reports now [archive the complete execution candle series](research-holding-candle-archive.md)
+with a scope/data digest through the pinned read snapshot. Consistency v6 binds
+all captured train/test reference prices to these persisted entry-open/exit-close
+observations; strict `-require-source-candles` export refuses missing legacy
+history. Invalid/gapped/unclosed input or detected source-price drift fails with
+no partial report. The archive is retained even for skipped/empty evaluations.
+This is a durable execution-price slice, not all-source feature/signal replay,
+provider authentication or historical fillability. No whole audit row is reclassified.
+
 Delivery priority: finish the original specification in verified vertical slices,
 without confusing completed infrastructure with a profitable strategy. Admission
 to paper/live remains subject to the original research and safety gates.

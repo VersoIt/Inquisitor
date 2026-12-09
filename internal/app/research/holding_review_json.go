@@ -37,7 +37,10 @@ func decodeHoldingReview(ctx context.Context, raw []byte) (HoldingWalkForwardRes
 
 // Bound shape/scalars before typed decoding can allocate large arrays or parse
 // enormous decimal coefficients. This stricter opt-in check does not alter export.
-type holdingJSONBudget struct{ ledgers holdingLedgerBudget }
+type holdingJSONBudget struct {
+	ledgers holdingLedgerBudget
+	candles int
+}
 
 func checkHoldingJSONValue(ctx context.Context, d *json.Decoder, field string, depth int, budget *holdingJSONBudget) error {
 	if err := ctx.Err(); err != nil {
@@ -105,6 +108,12 @@ func checkHoldingJSONValue(ctx context.Context, d *json.Decoder, field string, d
 				if strings.EqualFold(field, "TestTrades") || strings.EqualFold(field, "Rows") {
 					if err := budget.ledgers.add(1); err != nil {
 						return err
+					}
+				}
+				if strings.EqualFold(field, "Candles") {
+					budget.candles++
+					if budget.candles > domain.MaxHoldingWalkForwardBars {
+						return fmt.Errorf("total archived source candles exceed verification limit")
 					}
 				}
 				if err := checkHoldingJSONValue(ctx, d, "", depth+1, budget); err != nil {

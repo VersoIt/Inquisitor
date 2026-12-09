@@ -38,13 +38,15 @@ There is no CLI switch that silently regenerates an old archive with new rules.
 
 ## Archive Verification
 
-`holding-review-consistency-v5` retains the earlier ledger/hash/money checks. For the
+Consistency verification retains the earlier ledger/hash/money checks. For the
 known summary version, it additionally reconstructs the complete selected-test
 `Summary` from captured test trades and compares every field. The metrics
 projection and gate/review derivations are then checked as before. With the new
 [train-capture contract](research-holding-train-ledgers.md), train summaries are
 also reconstructed; legacy reports without train rows remain limited. A hash/known
 version is not proof of provenance.
+New CLI reports also [archive the execution candle series](research-holding-candle-archive.md)
+for reference-price checks; this does not replay all feature inputs.
 
 Receipts now expose `summary_version` and `test_summaries` (number of selected
 test summaries actually recomputed, including valid empty test samples). Legacy

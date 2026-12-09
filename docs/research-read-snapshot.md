@@ -77,3 +77,7 @@ freezing, independent verification of stored feature/regime causality, parameter
 stability, immutable artifact import or trained-validation approval integration.
 The fixed-horizon/R-risk limitations remain. The frozen rejected trend v1 experiment
 is not rerun or retuned, and the historical 72/128 specification audit is unchanged.
+
+New CLI reports now also [archive the execution candle series](research-holding-candle-archive.md)
+through this same snapshot. Those price inputs can be recovered/reconciled later;
+feature warmup candles and the other source families are not archived by that slice.

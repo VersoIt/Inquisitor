@@ -130,6 +130,10 @@ New reports also freeze an [exact execution-cost model](docs/research-holding-mo
 Verification v5 reconstructs captured train/test fills and returns from reference
 prices/settings; `-require-modeled-execution` rejects legacy missing evidence.
 This is model reconciliation, not proof that historical fills were achievable.
+New CLI reports also [archive their complete execution candle series](docs/research-holding-candle-archive.md)
+from the same read snapshot. Verification v6 checks all train/test price references
+against those retained candles; `-require-source-candles` rejects missing legacy inputs.
+This does not independently replay features or authenticate provider prices.
 This does not certify their data provenance or enable trading.
 
 ## Current Scope
