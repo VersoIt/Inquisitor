@@ -9,11 +9,12 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/VersoIt/Inquisitor/internal/backtest"
 	domain "github.com/VersoIt/Inquisitor/internal/research"
 	"github.com/shopspring/decimal"
 )
 
-const HoldingReviewConsistencyVersion = "holding-review-consistency-v2"
+const HoldingReviewConsistencyVersion = "holding-review-consistency-v3"
 
 type HoldingReviewConsistency struct {
 	Version        string
@@ -23,6 +24,8 @@ type HoldingReviewConsistency struct {
 	ReviewStatus   domain.HoldingReviewStatus
 	Windows        int
 	TestTrades     int
+	SummaryVersion string
+	TestSummaries  int
 }
 
 // VerifyHoldingReviewConsistency checks captured summaries, metrics and test rows.
@@ -75,6 +78,7 @@ func VerifyHoldingReviewConsistency(ctx context.Context, d domain.HoldingDiagnos
 	passed, failed, skipped, unchecked := 0, 0, 0, 0
 	net := decimal.Zero
 	testTrades := 0
+	testSummaries := 0
 	for i, w := range r.Windows {
 		if err := ctx.Err(); err != nil {
 			return HoldingReviewConsistency{}, err
@@ -122,6 +126,9 @@ func VerifyHoldingReviewConsistency(ctx context.Context, d domain.HoldingDiagnos
 			return HoldingReviewConsistency{}, fmt.Errorf("window %d test ledger: %w", i+1, err)
 		}
 		testTrades += len(w.TestTrades)
+		if r.Settings.SummaryVersion == backtest.FixedSummaryVersion {
+			testSummaries++
+		}
 		gates, err := domain.EvaluateMetricsGates(w.Test.Metrics, policy)
 		if err != nil {
 			return HoldingReviewConsistency{}, err
@@ -178,7 +185,7 @@ func VerifyHoldingReviewConsistency(ctx context.Context, d domain.HoldingDiagnos
 	if err := ctx.Err(); err != nil {
 		return HoldingReviewConsistency{}, err
 	}
-	return HoldingReviewConsistency{Version: HoldingReviewConsistencyVersion, DiagnosticID: d.DiagnosticID, ReportSHA256: d.ReportSHA256, SettingsSHA256: hash, ReviewStatus: review.Status, Windows: len(windows), TestTrades: testTrades}, nil
+	return HoldingReviewConsistency{Version: HoldingReviewConsistencyVersion, DiagnosticID: d.DiagnosticID, ReportSHA256: d.ReportSHA256, SettingsSHA256: hash, ReviewStatus: review.Status, Windows: len(windows), TestTrades: testTrades, SummaryVersion: r.Settings.SummaryVersion, TestSummaries: testSummaries}, nil
 }
 
 func sameHoldingWindow(a, b domain.TrainTestWindow) bool {

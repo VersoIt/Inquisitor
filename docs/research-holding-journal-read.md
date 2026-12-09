@@ -69,7 +69,10 @@ It does not complete phase 5 or the read-only HTTP API, reclassify the historica
 
 Optional [archived review consistency](research-holding-review-consistency.md)
 with `-verify-review` now rebuilds selection, gates and `Validation` from captured
-summaries/metrics before export. Version v2 also reconciles captured test rows,
-their hashes, exact money/counts, chronology and regime/outlier claims. It does
+summaries/metrics before export. It also reconciles captured test rows,
+their hashes, exact money/counts, chronology and regime/outlier claims. Version v3
+rebuilds complete test summaries with a [frozen calculation version](research-fixed-summary-statistics.md);
+`-require-test-statistics` requires that version instead of accepting legacy
+unrecomputed statistics. It does
 not replay market data or reconstruct missing train rows, and must not be confused
 with full semantic validation or trading approval.

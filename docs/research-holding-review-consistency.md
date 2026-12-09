@@ -2,7 +2,7 @@
 
 Optional `cmd/research-walk-forward-report -verify-review` checks a captured
 walk-forward review before exporting any report bytes. Version
-`holding-review-consistency-v2` verifies agreement with **recorded summaries,
+`holding-review-consistency-v3` verifies agreement with **recorded summaries,
 metrics and captured test trades**, not the correctness of their market-data
 inputs or execution model.
 It is a limited consistency check, not a trusted semantic importer or approval.
@@ -32,6 +32,9 @@ such contradictions, but does not authenticate the evidence's origin.
   window; exits match the selected holding horizon and may equal the test cutoff.
   Both fill quantities equal the frozen quantity. Entry regimes must be known;
   regime attribution and remove-best diagnostics are rebuilt from those rows.
+- With the frozen [fixed summary algorithm](research-fixed-summary-statistics.md),
+  every test-summary field, including expectancy, profit factor, win rate and
+  realized-equity drawdown, is recomputed from captured test rows.
 - Applied policies are derived from frozen settings. Test gate checks, reasons
   and eligibility are recomputed from captured metrics; no claimed pass is trusted.
 - Skipped/checked/failed counters, aggregate test PnL and the legacy test-only
@@ -41,8 +44,9 @@ such contradictions, but does not authenticate the evidence's origin.
 
 The success receipt binds the diagnostic ID, original report SHA256/settings
 identity, window/test-trade counts and original review status to this check's
-version. It declares `scope=recorded_summaries_metrics_and_test_ledger`.
-`CHECKS_FAILED` and
+version. It declares `scope=recorded_summaries_metrics_and_test_ledger` and records
+`summary_version` plus `test_summaries` to distinguish full test-summary checks
+from legacy limited verification. `CHECKS_FAILED` and
 `INCONCLUSIVE` reviews can be internally consistent; successful verification
 does not convert them into a passing strategy. Verification creates no new journal
 row, timestamp, status, trading permission or modified report payload.
@@ -51,13 +55,14 @@ row, timestamp, status, trading permission or modified report payload.
 
 Train trade rows are not stored in these reports. The verifier cannot reconstruct
 their summaries or prove they came from the claimed dataset. Train ledger
-fingerprints are checked for SHA256 shape only. Test rows now reconcile the exact
-money/counts listed above, but division-based summary statistics (expectancy,
-profit factor, win rate, drawdown) remain captured inputs after bounds/projection
-checks, not independently reconstructed statistics. The existing producer's
-unversioned decimal division precision is not invented or globally changed by
-this verifier. Fill notional/return fields, fee rates, spread and slippage are
-hash-bound, not rebuilt from the cost model. A consistently fabricated report
+fingerprints are checked for SHA256 shape only. In legacy reports without the
+frozen algorithm, division-based summary statistics remain captured inputs after
+bounds/projection checks, not independently reconstructed statistics. The old
+producer's unversioned division precision is not invented or globally changed.
+`-require-test-statistics` together with `-verify-review` rejects such legacy
+reports before export; it does not upgrade them. Fill notional/return fields,
+fee rates, spread and slippage are hash-bound, not rebuilt from the cost model.
+A consistently fabricated report
 and ledger can still pass.
 
 Market observations, feature causality, source archives, costs/fills, code/config
@@ -75,7 +80,7 @@ bytes are never repaired, rewritten or upgraded by this check.
 
 The opt-in decoder rejects duplicate keys (including ordinary case aliases),
 unknown typed fields, excessive nesting/arrays/scalars and unsafe decimal scales
-before arithmetic. Verification v2 caps depth at 32, scalar strings at 4096 bytes,
+before arithmetic. Verification v3 caps depth at 32, scalar strings at 4096 bytes,
 numeric tokens at 1024, object fields at 256, windows at 100, train candidates at
 16, checks at 128, regime groups at 32 and total captured test trades at 100000.
 Other arrays are bounded at 100000. Decimal values must have scale within +/-128

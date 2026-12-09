@@ -32,8 +32,8 @@ func holdingLedgerHash(ctx context.Context, rows []domain.RegimeTrade) (string, 
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-// Reconcile exact money/counts against captured test rows. Division-based summary
-// statistics and modeled fill/cost reconstruction are deliberately outside v2.
+// Reconcile captured rows and, only with a frozen algorithm, derived statistics.
+// Modeled fill/cost reconstruction is outside this check.
 func verifyHoldingTestLedger(ctx context.Context, w HoldingWindowResult, settings HoldingWalkForwardRequest, interval string) error {
 	if w.Test == nil || len(w.TestTrades) != w.Test.Summary.Trades {
 		return fmt.Errorf("test ledger count differs from summary")
@@ -87,6 +87,15 @@ func verifyHoldingTestLedger(ctx context.Context, w HoldingWindowResult, setting
 	s := w.Test.Summary
 	if !s.NetPnL.Equal(net) || !s.TotalFees.Equal(fees) || !s.GrossProfit.Equal(profit) || !s.GrossLoss.Equal(loss) || s.Wins != wins || s.Losses != losses || s.Breakeven != breakeven || !s.FinalEquity.Equal(settings.InitialEquity.Add(net)) {
 		return fmt.Errorf("test ledger money/counts differ from summary")
+	}
+	if settings.SummaryVersion == backtest.FixedSummaryVersion {
+		expected, err := backtest.SummarizeRoundTripsFixed(ctx, settings.InitialEquity, trades)
+		if err != nil {
+			return err
+		}
+		if !holdingJSONEqual(expected, s) {
+			return fmt.Errorf("test ledger fixed summary statistics mismatch")
+		}
 	}
 	if w.Test.Metrics.RegimePerformance == nil || !holdingJSONEqual(regimes, *w.Test.Metrics.RegimePerformance) || w.Test.Metrics.OutlierRobustness == nil || !holdingJSONEqual(outliers, *w.Test.Metrics.OutlierRobustness) {
 		return fmt.Errorf("test ledger attribution/outlier claims mismatch")

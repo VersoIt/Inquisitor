@@ -120,6 +120,9 @@ Archived reports can now be checked with `-verify-review` for
 rebuilding selection/gates from captured summaries and metrics before export.
 Version v2 also reconciles test-trade hashes, exact money/counts, chronology and
 regime/outlier attribution against the captured test rows.
+New CLI reports now freeze a [reproducible summary algorithm](docs/research-fixed-summary-statistics.md).
+Verification v3 rebuilds complete test summaries; `-require-test-statistics`
+rejects legacy unversioned statistics instead of implying they were recalculated.
 This does not certify their data provenance or enable trading.
 
 ## Current Scope

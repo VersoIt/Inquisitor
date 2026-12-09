@@ -11,6 +11,7 @@ import (
 	"time"
 
 	app "github.com/VersoIt/Inquisitor/internal/app/research"
+	"github.com/VersoIt/Inquisitor/internal/backtest"
 	"github.com/VersoIt/Inquisitor/internal/config"
 	"github.com/VersoIt/Inquisitor/internal/research"
 	"github.com/VersoIt/Inquisitor/internal/storage/filesystem"
@@ -21,6 +22,7 @@ type options struct {
 	configPath, diagnosticID, expectedSHA256, reportPath string
 	timeout                                              time.Duration
 	verifyReview                                         bool
+	requireTestStatistics                                bool
 }
 
 func optionFlags(o *options) *flag.FlagSet {
@@ -32,6 +34,7 @@ func optionFlags(o *options) *flag.FlagSet {
 	f.StringVar(&o.reportPath, "report-path", "", "optional new file in an existing trusted directory; never overwritten")
 	f.DurationVar(&o.timeout, "timeout", 2*time.Minute, "cooperative read/output timeout, at most 30m")
 	f.BoolVar(&o.verifyReview, "verify-review", false, "verify captured review consistency before export; not market-data replay or trading approval")
+	f.BoolVar(&o.requireTestStatistics, "require-test-statistics", false, "require frozen/recomputed test summary statistics; requires -verify-review")
 	return f
 }
 
@@ -49,6 +52,9 @@ func parseOptions(args []string) (options, error) {
 	}
 	if err := research.ValidateHoldingDiagnosticID(o.diagnosticID); err != nil {
 		return options{}, err
+	}
+	if o.requireTestStatistics && !o.verifyReview {
+		return options{}, fmt.Errorf("require-test-statistics requires verify-review")
 	}
 	pinRequested := false
 	f.Visit(func(f *flag.Flag) { pinRequested = pinRequested || f.Name == "expected-sha256" })
@@ -77,6 +83,9 @@ type outputReceipts struct {
 }
 
 func execute(ctx context.Context, reader research.HoldingDiagnosticReader, o options, out io.Writer, publisher reportPublisher) (outputReceipts, error) {
+	if o.requireTestStatistics && !o.verifyReview {
+		return outputReceipts{}, fmt.Errorf("require-test-statistics requires verify-review")
+	}
 	if o.reportPath != "" && publisher == nil {
 		return outputReceipts{}, fmt.Errorf("report path requires a publisher")
 	}
@@ -89,6 +98,9 @@ func execute(ctx context.Context, reader research.HoldingDiagnosticReader, o opt
 		proof, err := app.VerifyHoldingReviewConsistency(ctx, d)
 		if err != nil {
 			return outputReceipts{}, err
+		}
+		if o.requireTestStatistics && proof.SummaryVersion != backtest.FixedSummaryVersion {
+			return outputReceipts{}, fmt.Errorf("archive lacks frozen test summary statistics; plain or limited verified export remains available")
 		}
 		receipts.Review = &proof
 	}
@@ -173,7 +185,7 @@ func writeReceipts(out io.Writer, r outputReceipts) error {
 	var reviewErr error
 	if r.Review != nil {
 		p := r.Review
-		line := fmt.Sprintf("walk-forward review consistency verified: version=%s scope=recorded_summaries_metrics_and_test_ledger id=%q sha256=%s review_status=%s windows=%d test_trades=%d\n", p.Version, p.DiagnosticID, p.ReportSHA256, p.ReviewStatus, p.Windows, p.TestTrades)
+		line := fmt.Sprintf("walk-forward review consistency verified: version=%s scope=recorded_summaries_metrics_and_test_ledger id=%q sha256=%s review_status=%s windows=%d test_trades=%d summary_version=%q test_summaries=%d\n", p.Version, p.DiagnosticID, p.ReportSHA256, p.ReviewStatus, p.Windows, p.TestTrades, p.SummaryVersion, p.TestSummaries)
 		reviewErr = writeArchivedBytes(context.Background(), out, []byte(line))
 	}
 	return errors.Join(loadErr, fileErr, reviewErr)

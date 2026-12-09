@@ -115,8 +115,17 @@ test gates/counters, sensitivity and `Validation` against captured summaries and
 metrics before export. A rehashed false verdict is not enough to pass. Version v2
 now also reconciles captured test rows with their hashes, exact money/counts,
 window/holding chronology, frozen quantity and regime/outlier claims. Missing
-train-ledger reconstruction, division-based statistic derivation, market
+train-ledger reconstruction, legacy statistic derivation, market
 provenance and approval remain outside this check; no whole audit row is reclassified.
+
+New walk-forward CLI reports now freeze the [32-place summary algorithm](research-fixed-summary-statistics.md)
+in their settings/hash. Consistency v3 reconstructs complete selected-test
+summaries (including derived statistics) from captured trades. Strict
+`-require-test-statistics` export rejects legacy unversioned statistics before
+publication, while plain/limited export preserves original evidence. Shared
+legacy calculation behavior and omission-compatible hashes remain unchanged.
+Missing train ledgers, fill/provenance reconstruction and admission integration
+remain open; the historical 72/128 audit is not reclassified.
 
 Delivery priority: finish the original specification in verified vertical slices,
 without confusing completed infrastructure with a profitable strategy. Admission

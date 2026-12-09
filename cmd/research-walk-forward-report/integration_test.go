@@ -233,3 +233,58 @@ func TestArchivedReportCommandWorksWithJournalOnlyReadPrivileges(t *testing.T) {
 		t.Fatal("export changed archived evidence", err)
 	}
 }
+
+func TestRequiredStatisticsExportUsesJournalOnlyRoleAndLeavesEvidenceUnchanged(t *testing.T) {
+	db, dsn := testutil.IsolatedPostgres(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if _, err := postgres.ApplyMigrations(ctx, db, filepath.Join("..", "..", "migrations")); err != nil {
+		t.Fatal(err)
+	}
+	f := testutil.PaperApproval(t)
+	if _, err := postgres.NewHypothesisRepository(db).UpsertHypotheses(ctx, []hypothesis.Record{f.Evidence.Hypothesis}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := postgres.NewResearchRunRepository(db).UpsertRuns(ctx, []research.Run{f.Evidence.Run}); err != nil {
+		t.Fatal(err)
+	}
+	journal := postgres.NewHoldingDiagnosticRepository(db)
+	archives := []research.HoldingDiagnostic{fixedStatisticsDiagnostic(t), archivedDiagnostic(t)}
+	for _, d := range archives {
+		if _, err := journal.RecordHoldingDiagnostic(ctx, d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("DATABASE_DSN", journalReaderDSN(t, db, dsn))
+	for i, d := range archives {
+		path := filepath.Join(t.TempDir(), "strict-report.json")
+		var out, diag bytes.Buffer
+		err := run(ctx, []string{"-config", filepath.Join("..", "..", "configs", "config.example.yaml"), "-diagnostic-id", d.DiagnosticID, "-expected-sha256", d.ReportSHA256, "-verify-review", "-require-test-statistics", "-report-path", path}, &out, &diag)
+		if i == 0 {
+			if err != nil || !bytes.Equal(out.Bytes(), d.ReportJSON) || !strings.Contains(diag.String(), "test_summaries=2") || !strings.Contains(diag.String(), "test_trades=2") {
+				t.Fatal("journal-only strict export failed", diag.String(), err)
+			}
+			file, err := os.ReadFile(path)
+			if err != nil || !bytes.Equal(file, d.ReportJSON) {
+				t.Fatal("strict export changed bytes", err)
+			}
+		} else {
+			if err == nil || !strings.Contains(err.Error(), "lacks frozen") || out.Len() != 0 || diag.Len() != 0 {
+				t.Fatal("strict export accepted legacy statistics", err)
+			}
+			if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+				t.Fatal("legacy statistics published a file", err)
+			}
+		}
+		stored, err := journal.GetHoldingDiagnostic(ctx, d.DiagnosticID)
+		if err != nil || !bytes.Equal(stored.ReportJSON, d.ReportJSON) || !stored.RecordedAt.Equal(d.RecordedAt) {
+			t.Fatal("strict export changed archive", err)
+		}
+	}
+	for table, expected := range map[string]int{"research_holding_diagnostics": 2, "research_results": 0, "paper_strategy_approvals": 0} {
+		var count int
+		if err := db.QueryRowContext(ctx, "SELECT count(*) FROM "+table).Scan(&count); err != nil || count != expected {
+			t.Fatal("strict export changed lifecycle journals", table, count, err)
+		}
+	}
+}

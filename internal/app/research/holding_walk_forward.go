@@ -22,6 +22,7 @@ type HoldingWalkForwardRequest struct {
 	CandleLimit, TradeLimit, SnapshotLimit int
 	TestGates                              domain.ResultGatePolicy
 	StabilityPolicy                        *domain.HoldingStabilityPolicy `json:",omitempty"`
+	SummaryVersion                         string                         `json:",omitempty"`
 }
 
 type HoldingWalkForwardSample struct {
@@ -219,6 +220,9 @@ func holdingSettingsFingerprint(run domain.Run, req HoldingWalkForwardRequest) (
 }
 
 func validateHoldingWalkForwardRequest(req HoldingWalkForwardRequest) error {
+	if req.SummaryVersion != "" && req.SummaryVersion != backtest.FixedSummaryVersion {
+		return fmt.Errorf("unsupported holding summary version")
+	}
 	if req.StabilityPolicy != nil {
 		if err := domain.ValidateHoldingStabilityPolicy(*req.StabilityPolicy); err != nil {
 			return err
@@ -242,7 +246,12 @@ func (s *Service) evaluateHoldingSample(ctx context.Context, req HoldingWalkForw
 	if err != nil {
 		return HoldingWalkForwardSample{}, nil, err
 	}
-	summary, err := backtest.SummarizeRoundTrips(req.InitialEquity, g.Trades)
+	var summary backtest.Summary
+	if req.SummaryVersion == backtest.FixedSummaryVersion {
+		summary, err = backtest.SummarizeRoundTripsFixed(ctx, req.InitialEquity, g.Trades)
+	} else {
+		summary, err = backtest.SummarizeRoundTrips(req.InitialEquity, g.Trades)
+	}
 	if err != nil {
 		return HoldingWalkForwardSample{}, nil, err
 	}

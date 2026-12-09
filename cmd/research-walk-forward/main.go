@@ -265,7 +265,7 @@ func run(ctx context.Context, args []string, out, diagnostics io.Writer) error {
 		journaled = &journalHoldingRunner{runner: runner, journal: postgres.NewHoldingDiagnosticRepository(db), id: o.diagnosticID, clock: clock.SystemClock{}}
 		runner = journaled
 	}
-	receipt, executeErr := executeWithReport(ctx, runner, app.HoldingWalkForwardRequest{RunID: o.runID, TrainBars: o.train, TestBars: o.test, MinTrainTrades: o.minTrades, Holdings: holdings, InitialEquity: initialEquity, Quantity: quantity, Costs: costs, FeatureLookback: o.lookback, CandleLimit: 1000, TradeLimit: 1000, SnapshotLimit: 100, TestGates: policy, StabilityPolicy: stabilityPolicy}, out, o.reportPath, filesystem.NewReportStore(maxWalkForwardReportBytes))
+	receipt, executeErr := executeWithReport(ctx, runner, app.HoldingWalkForwardRequest{RunID: o.runID, TrainBars: o.train, TestBars: o.test, MinTrainTrades: o.minTrades, Holdings: holdings, InitialEquity: initialEquity, Quantity: quantity, Costs: costs, FeatureLookback: o.lookback, CandleLimit: 1000, TradeLimit: 1000, SnapshotLimit: 100, TestGates: policy, StabilityPolicy: stabilityPolicy, SummaryVersion: backtest.FixedSummaryVersion}, out, o.reportPath, filesystem.NewReportStore(maxWalkForwardReportBytes))
 	var receiptErr error
 	if journaled != nil && journaled.receipt.DiagnosticID != "" {
 		d := journaled.receipt

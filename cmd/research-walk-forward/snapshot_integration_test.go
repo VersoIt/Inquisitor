@@ -119,7 +119,7 @@ func TestSnapshotCommandUsesRealFeatureSourcesWithoutPoolFallback(t *testing.T) 
 		t.Fatal(err)
 	}
 	proof, err := app.VerifyHoldingReviewConsistency(ctx, archive)
-	if err != nil || proof.TestTrades < 2 || proof.Version != app.HoldingReviewConsistencyVersion {
+	if err != nil || proof.TestTrades < 2 || proof.Version != app.HoldingReviewConsistencyVersion || proof.TestSummaries != 0 {
 		t.Fatal("real feature test ledger did not reconcile", proof, err)
 	}
 	if report.Validation == nil || report.Validation.Status != research.HoldingInconclusive || report.Validation.Stability != nil {
@@ -262,6 +262,10 @@ func TestSnapshotCommandUsesRealFeatureSourcesWithoutPoolFallback(t *testing.T) 
 		var saved app.HoldingWalkForwardResult
 		if err := json.Unmarshal(stored.ReportJSON, &saved); err != nil || saved.Settings.StabilityPolicy == nil || *saved.Settings.StabilityPolicy != policy || saved.Validation == nil || saved.Validation.Stability == nil || saved.Validation.Stability.Policy != policy {
 			t.Fatal("policy not frozen in stored evidence", err)
+		}
+		verified, err := app.VerifyHoldingReviewConsistency(ctx, stored)
+		if err != nil || saved.Settings.SummaryVersion != backtest.FixedSummaryVersion || verified.SummaryVersion != backtest.FixedSummaryVersion || verified.TestSummaries != 2 || verified.TestTrades < 2 {
+			t.Fatal("CLI did not freeze/reconcile test statistics", verified, err)
 		}
 		// Both winners lie at the declared two-candidate grid edges, so the
 		// required +/-1 neighborhood cannot be certified from these sources.

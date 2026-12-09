@@ -1,6 +1,7 @@
 package backtest
 
 import (
+	"context"
 	"errors"
 	"sort"
 	"strings"
@@ -85,6 +86,13 @@ func optionalPurgedSummary(equity decimal.Decimal, trades []RoundTrip) (*Summary
 }
 
 func SummarizeRoundTrips(initialEquity decimal.Decimal, trades []RoundTrip) (Summary, error) {
+	return summarizeRoundTrips(context.Background(), initialEquity, trades, func(n, d decimal.Decimal) decimal.Decimal { return n.Div(d) })
+}
+
+func summarizeRoundTrips(ctx context.Context, initialEquity decimal.Decimal, trades []RoundTrip, divide func(decimal.Decimal, decimal.Decimal) decimal.Decimal) (Summary, error) {
+	if err := ctx.Err(); err != nil {
+		return Summary{}, err
+	}
 	if initialEquity.LessThanOrEqual(decimal.Zero) {
 		return Summary{}, errors.New("backtest summary validation failed: initial_equity must be positive")
 	}
@@ -96,6 +104,9 @@ func SummarizeRoundTrips(initialEquity decimal.Decimal, trades []RoundTrip) (Sum
 	}
 	peak := initialEquity
 	for index, trade := range trades {
+		if err := ctx.Err(); err != nil {
+			return Summary{}, err
+		}
 		if err := ValidateRoundTrip(trade); err != nil {
 			return Summary{}, errors.New("backtest summary validation failed: trade[" + decimal.NewFromInt(int64(index)).String() + "] " + err.Error())
 		}
@@ -118,7 +129,7 @@ func SummarizeRoundTrips(initialEquity decimal.Decimal, trades []RoundTrip) (Sum
 			peak = summary.FinalEquity
 		}
 		if peak.GreaterThan(decimal.Zero) {
-			drawdown := peak.Sub(summary.FinalEquity).Div(peak)
+			drawdown := divide(peak.Sub(summary.FinalEquity), peak)
 			if drawdown.GreaterThan(summary.MaxDrawdown) {
 				summary.MaxDrawdown = drawdown
 			}
@@ -127,12 +138,15 @@ func SummarizeRoundTrips(initialEquity decimal.Decimal, trades []RoundTrip) (Sum
 
 	if summary.Trades > 0 {
 		tradeCount := decimal.NewFromInt(int64(summary.Trades))
-		summary.Expectancy = summary.NetPnL.Div(tradeCount)
-		summary.WinRate = decimal.NewFromInt(int64(summary.Wins)).Div(tradeCount)
+		summary.Expectancy = divide(summary.NetPnL, tradeCount)
+		summary.WinRate = divide(decimal.NewFromInt(int64(summary.Wins)), tradeCount)
 	}
 	if summary.GrossLoss.GreaterThan(decimal.Zero) {
-		summary.ProfitFactor = summary.GrossProfit.Div(summary.GrossLoss)
+		summary.ProfitFactor = divide(summary.GrossProfit, summary.GrossLoss)
 		summary.ProfitFactorDefined = true
+	}
+	if err := ctx.Err(); err != nil {
+		return Summary{}, err
 	}
 	return summary, nil
 }
