@@ -41,6 +41,7 @@ type Service struct {
 	regimes          domainregime.Repository
 	candles          marketdata.CandleRepository
 	featureAssembler FeatureAssembler
+	screenCache      *screenFeatureCache
 	clock            clock.Clock
 	idGenerator      IDGenerator
 }

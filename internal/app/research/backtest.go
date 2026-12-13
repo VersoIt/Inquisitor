@@ -358,7 +358,7 @@ func (s *Service) backtestRuleSeries(ctx context.Context, run domainresearch.Run
 				continue
 			}
 
-			features, err := s.featureAssembler.Compute(ctx, appfeatures.ComputeRequest{
+			current, err := s.backtestFeatureSnapshot(ctx, appfeatures.ComputeRequest{
 				Exchange:      run.Exchange,
 				Category:      run.Category,
 				Symbol:        item.Symbol,
@@ -374,7 +374,6 @@ func (s *Service) backtestRuleSeries(ctx context.Context, run domainresearch.Run
 			if err != nil {
 				return nil, BacktestSkipped{}, fmt.Errorf("compute backtest features %s %s %s: %w", item.Symbol, item.Interval, state.CloseTime.Format(time.RFC3339), err)
 			}
-			current := hypothesisFeatureSnapshot(features)
 			evaluation, err := domainhypothesis.EvaluateSignals(spec, current, previous)
 			if err != nil {
 				return nil, BacktestSkipped{}, fmt.Errorf("evaluate backtest signals %s %s %s: %w", item.Symbol, item.Interval, state.CloseTime.Format(time.RFC3339), err)

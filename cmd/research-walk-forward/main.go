@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -17,6 +18,7 @@ import (
 	"github.com/VersoIt/Inquisitor/internal/backtest"
 	"github.com/VersoIt/Inquisitor/internal/clock"
 	"github.com/VersoIt/Inquisitor/internal/config"
+	"github.com/VersoIt/Inquisitor/internal/marketdata"
 	"github.com/VersoIt/Inquisitor/internal/research"
 	"github.com/VersoIt/Inquisitor/internal/storage/filesystem"
 	"github.com/VersoIt/Inquisitor/internal/storage/postgres"
@@ -28,6 +30,8 @@ const maxWalkForwardReportBytes int64 = research.MaxHoldingDiagnosticBytes
 type options struct {
 	configPath, runID, holdings, quantity, reportPath string
 	diagnosticID                                      string
+	screenInterval                                    string
+	workers                                           int
 	stabilityPolicyPath                               string
 	train, test, minTrades                            int
 	timeout, lookback                                 time.Duration
@@ -40,6 +44,8 @@ func optionFlags(o *options) *flag.FlagSet {
 	f.StringVar(&o.runID, "run-id", "", "persisted source run; never updated")
 	f.StringVar(&o.reportPath, "report-path", "", "optional new JSON file in an existing trusted directory; never overwritten")
 	f.StringVar(&o.diagnosticID, "diagnostic-id", "", "optional append-only diagnostic journal ID; does not approve research")
+	f.StringVar(&o.screenInterval, "screen-interval", "", "screen every source symbol on this declared interval; compact report only")
+	f.IntVar(&o.workers, "workers", 1, "screen-only parallel read connections (1-8)")
 	f.StringVar(&o.stabilityPolicyPath, "stability-policy", "", "optional predeclared strict JSON holding-stability policy; no default pass")
 	f.IntVar(&o.train, "train-bars", 0, "rolling train width in source-interval bars")
 	f.IntVar(&o.test, "test-bars", 0, "adjacent test width in bars")
@@ -68,6 +74,19 @@ func parseOptions(args []string) (options, error) {
 	}
 	if _, err := parseQuantity(o.quantity); err != nil {
 		return options{}, err
+	}
+	var screen, workers bool
+	f.Visit(func(v *flag.Flag) {
+		screen = screen || v.Name == "screen-interval"
+		workers = workers || v.Name == "workers"
+	})
+	if workers && !screen || o.workers < 1 || o.workers > research.MaxHoldingScreenWorkers {
+		return options{}, fmt.Errorf("workers requires screen-interval and a count from 1 to %d", research.MaxHoldingScreenWorkers)
+	}
+	if screen {
+		if _, err := marketdata.IntervalDuration(o.screenInterval); err != nil || o.screenInterval != strings.TrimSpace(o.screenInterval) || o.diagnosticID != "" {
+			return options{}, fmt.Errorf("screen requires a valid interval and cannot write a single-market diagnostic")
+		}
 	}
 	if o.reportPath != strings.TrimSpace(o.reportPath) || strings.ContainsRune(o.reportPath, 0) {
 		return options{}, fmt.Errorf("report-path must have no surrounding whitespace or NUL")
@@ -145,9 +164,33 @@ type snapshotHoldingRunner struct {
 
 func newSnapshotHoldingRunner(db *sql.DB, featuresConfig appfeatures.ServiceConfig) snapshotHoldingRunner {
 	return snapshotHoldingRunner{db: db, newRunner: func(sources postgres.ResearchReadSources) holdingRunner {
-		features := appfeatures.NewService(sources.Candles, sources.Trades, sources.Orderbooks, featuresConfig)
-		return app.NewService(sources.Hypotheses, sources.Runs, app.WithRegimeRepository(sources.Regimes), app.WithCandleRepository(sources.Candles), app.WithFeatureAssembler(features))
+		return snapshotService(sources, featuresConfig)
 	}}
+}
+
+func snapshotService(sources postgres.ResearchReadSources, cfg appfeatures.ServiceConfig) *app.Service {
+	features := appfeatures.NewService(sources.Candles, sources.Trades, sources.Orderbooks, cfg)
+	return app.NewService(sources.Hypotheses, sources.Runs, app.WithRegimeRepository(sources.Regimes), app.WithCandleRepository(sources.Candles), app.WithFeatureAssembler(features))
+}
+
+func executeScreen(ctx context.Context, db *sql.DB, cfg appfeatures.ServiceConfig, req app.HoldingWalkForwardRequest, o options, out io.Writer, publisher reportPublisher) (filesystem.ReportReceipt, error) {
+	var report app.HoldingScreen
+	info, err := postgres.WithResearchReadWorkers(ctx, db, o.workers, func(sources []postgres.ResearchReadSources) error {
+		workers := make([]*app.Service, len(sources))
+		for i, s := range sources {
+			workers[i] = snapshotService(s, cfg)
+		}
+		var evaluateErr error
+		report, evaluateErr = app.EvaluateHoldingScreen(ctx, workers, req, o.screenInterval)
+		return evaluateErr
+	})
+	if err != nil {
+		return filesystem.ReportReceipt{}, err
+	}
+	report.SourceSnapshot = &info
+	return publishReport(ctx, out, o.reportPath, publisher, func(w io.Writer) error {
+		return json.NewEncoder(w).Encode(report)
+	})
 }
 
 func (r snapshotHoldingRunner) EvaluateHoldingWalkForward(ctx context.Context, req app.HoldingWalkForwardRequest) (app.HoldingWalkForwardResult, error) {
@@ -184,13 +227,20 @@ func executeWithReport(ctx context.Context, runner holdingRunner, req app.Holdin
 	if err != nil {
 		return filesystem.ReportReceipt{}, err
 	}
+	return publishReport(ctx, out, path, publisher, func(w io.Writer) error {
+		return app.EncodeHoldingWalkForwardReport(w, report)
+	})
+}
+
+func publishReport(ctx context.Context, out io.Writer, path string, publisher reportPublisher, encode func(io.Writer) error) (filesystem.ReportReceipt, error) {
 	if err := ctx.Err(); err != nil {
 		return filesystem.ReportReceipt{}, err
 	}
-	encode := func(w io.Writer) error {
-		return app.EncodeHoldingWalkForwardReport(w, report)
+	if path != "" && publisher == nil {
+		return filesystem.ReportReceipt{}, fmt.Errorf("report path requires a publisher")
 	}
 	var receipt filesystem.ReportReceipt
+	var err error
 	if path != "" {
 		receipt, err = publisher.WriteNew(ctx, path, encode)
 		if err != nil {
@@ -275,7 +325,14 @@ func run(ctx context.Context, args []string, out, diagnostics io.Writer) error {
 		CandleArchiveVersion: research.HoldingCandleArchiveVersion,
 		BenchmarkVersion:     backtest.BenchmarkVersion,
 	}
-	receipt, executeErr := executeWithReport(ctx, runner, request, out, o.reportPath, filesystem.NewReportStore(maxWalkForwardReportBytes))
+	var receipt filesystem.ReportReceipt
+	var executeErr error
+	store := filesystem.NewReportStore(maxWalkForwardReportBytes)
+	if o.screenInterval != "" {
+		receipt, executeErr = executeScreen(ctx, db, featuresConfig, request, o, out, store)
+	} else {
+		receipt, executeErr = executeWithReport(ctx, runner, request, out, o.reportPath, store)
+	}
 	var receiptErr error
 	if journaled != nil && journaled.receipt.DiagnosticID != "" {
 		d := journaled.receipt

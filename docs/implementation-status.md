@@ -65,6 +65,13 @@ It cannot rewrite the source or authorize trading. Frozen-source snapshots,
 persisted trained-validation evidence, broader strategy parameters and stability
 acceptance are still open; phase 5 and the historical audit remain partial.
 
+The [multi-market holding screen](research-holding-screen.md) runs that same
+selection and test path on all source symbols for one declared interval. Bounded
+workers share a PostgreSQL snapshot and return an ordered, read-only summary.
+This adds research throughput capability, not measured production capacity,
+independent confirmation, portfolio performance or an approval path. No
+historical audit requirement is reclassified.
+
 The [walk-forward snapshot adapter](research-read-snapshot.md) now pins hypotheses,
 runs, candles, regimes, trades and orderbooks to one read-only repeatable-read view
 for the entire command, including feature assembly. Concurrent updates are isolated;

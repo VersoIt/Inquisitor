@@ -79,11 +79,27 @@ type HoldingWalkForwardResult struct {
 // inside train; only the selected candidate is generated on the next test window.
 // This report cannot replace persisted CANDIDATE/approval evidence.
 func (s *Service) EvaluateHoldingWalkForward(ctx context.Context, req HoldingWalkForwardRequest) (HoldingWalkForwardResult, error) {
-	if err := ctx.Err(); err != nil {
+	source, err := s.prepareHoldingSource(ctx, req)
+	if err != nil {
 		return HoldingWalkForwardResult{}, err
 	}
+	if len(source.run.Symbols) != 1 || len(source.run.Intervals) != 1 {
+		return HoldingWalkForwardResult{}, fmt.Errorf("holding walk-forward v1 requires one symbol and interval")
+	}
+	return s.evaluateHoldingMarket(ctx, source, source.run.Symbols[0], source.run.Intervals[0])
+}
+
+type holdingSource struct {
+	run domain.Run
+	req HoldingWalkForwardRequest
+}
+
+func (s *Service) prepareHoldingSource(ctx context.Context, req HoldingWalkForwardRequest) (holdingSource, error) {
+	if err := ctx.Err(); err != nil {
+		return holdingSource{}, err
+	}
 	if s == nil || s.runs == nil {
-		return HoldingWalkForwardResult{}, fmt.Errorf("holding walk-forward requires a research run repository")
+		return holdingSource{}, fmt.Errorf("holding walk-forward requires a research run repository")
 	}
 	req.Holdings = slices.Clone(req.Holdings)
 	if req.StabilityPolicy != nil {
@@ -91,27 +107,37 @@ func (s *Service) EvaluateHoldingWalkForward(ctx context.Context, req HoldingWal
 		req.StabilityPolicy = &policy
 	}
 	if err := validateHoldingWalkForwardRequest(req); err != nil {
-		return HoldingWalkForwardResult{}, err
+		return holdingSource{}, err
 	}
 	if req.FeatureLookback == 0 {
 		req.FeatureLookback = defaultRuleEvaluationFeatureLookback
 	}
 	runs, err := s.runs.ListRuns(ctx, domain.Query{RunID: req.RunID, Limit: 2})
 	if err != nil {
-		return HoldingWalkForwardResult{}, fmt.Errorf("load walk-forward source: %w", err)
+		return holdingSource{}, fmt.Errorf("load walk-forward source: %w", err)
 	}
 	if len(runs) != 1 || runs[0].RunID != req.RunID {
-		return HoldingWalkForwardResult{}, fmt.Errorf("walk-forward requires exactly one matching source run")
+		return holdingSource{}, fmt.Errorf("walk-forward requires exactly one matching source run")
 	}
 	run := runs[0]
 	if err := domain.ValidateRun(run); err != nil {
-		return HoldingWalkForwardResult{}, err
-	}
-	if len(run.Symbols) != 1 || len(run.Intervals) != 1 {
-		return HoldingWalkForwardResult{}, fmt.Errorf("holding walk-forward v1 requires one symbol and interval")
+		return holdingSource{}, err
 	}
 	run.Symbols, run.Intervals, run.Notes = slices.Clone(run.Symbols), slices.Clone(run.Intervals), slices.Clone(run.Notes)
-	plan := domain.HoldingWalkForwardPlan{Start: run.WindowStart, End: run.WindowEnd, Interval: run.Intervals[0], TrainBars: req.TrainBars, TestBars: req.TestBars, MinTrainTrades: req.MinTrainTrades, Holdings: slices.Clone(req.Holdings)}
+	return holdingSource{run, req}, nil
+}
+
+func (src holdingSource) plan(interval string) domain.HoldingWalkForwardPlan {
+	req := src.req
+	return domain.HoldingWalkForwardPlan{Start: src.run.WindowStart, End: src.run.WindowEnd, Interval: interval, TrainBars: req.TrainBars, TestBars: req.TestBars, MinTrainTrades: req.MinTrainTrades, Holdings: slices.Clone(req.Holdings)}
+}
+
+func (s *Service) evaluateHoldingMarket(ctx context.Context, source holdingSource, symbol, interval string) (HoldingWalkForwardResult, error) {
+	// Scope the archive and local report only. Trade generation must validate
+	// the original, unmodified market universe against the imported hypothesis.
+	req, run := source.req, source.run
+	run.Symbols, run.Intervals = []string{symbol}, []string{interval}
+	plan := source.plan(interval)
 	windows, err := domain.HoldingWalkForwardWindows(plan)
 	if err != nil {
 		return HoldingWalkForwardResult{}, err
@@ -120,8 +146,7 @@ func (s *Service) EvaluateHoldingWalkForward(ctx context.Context, req HoldingWal
 	if err != nil {
 		return HoldingWalkForwardResult{}, err
 	}
-	policy := req.TestGates
-	policy.RequireOutOfSample, policy.RequireWalkForward = false, false
+	policy := holdingTestGates(req.TestGates)
 	result := HoldingWalkForwardResult{Version: domain.HoldingWalkForwardVersion, SourceRun: run, Plan: plan, Settings: req, SettingsSHA256: fingerprint, AppliedTestGates: policy,
 		Limitations: []string{
 			"read-only diagnostic, not persisted research approval or permission to trade",
@@ -145,7 +170,7 @@ func (s *Service) EvaluateHoldingWalkForward(ctx context.Context, req HoldingWal
 		fold := HoldingWindowResult{Window: window}
 		var scores []domain.HoldingTrainScore
 		for _, holding := range plan.Holdings {
-			sample, rows, err := s.evaluateHoldingSample(ctx, req, run, window.TrainStart, window.TrainEnd, holding)
+			sample, rows, err := s.evaluateHoldingSample(ctx, source, symbol, interval, window.TrainStart, window.TrainEnd, holding)
 			if err != nil {
 				return HoldingWalkForwardResult{}, fmt.Errorf("window %d train holding %d: %w", window.Index, holding, err)
 			}
@@ -175,7 +200,7 @@ func (s *Service) EvaluateHoldingWalkForward(ctx context.Context, req HoldingWal
 			result.Windows = append(result.Windows, fold)
 			continue
 		}
-		sample, trades, err := s.evaluateHoldingSample(ctx, req, run, window.TestStart, window.TestEnd, selected)
+		sample, trades, err := s.evaluateHoldingSample(ctx, source, symbol, interval, window.TestStart, window.TestEnd, selected)
 		if err != nil {
 			return HoldingWalkForwardResult{}, fmt.Errorf("window %d test holding %d: %w", window.Index, selected, err)
 		}
@@ -247,6 +272,11 @@ func (s *Service) EvaluateHoldingWalkForward(ctx context.Context, req HoldingWal
 	return result, nil
 }
 
+func holdingTestGates(policy domain.ResultGatePolicy) domain.ResultGatePolicy {
+	policy.RequireOutOfSample, policy.RequireWalkForward = false, false
+	return policy
+}
+
 func holdingSettingsFingerprint(run domain.Run, req HoldingWalkForwardRequest) (string, error) {
 	return domain.ExperimentHash(struct {
 		Version  string
@@ -291,10 +321,10 @@ func validateHoldingWalkForwardRequest(req HoldingWalkForwardRequest) error {
 	return validateBacktestRequestWithCosts(BacktestRequest{RunID: req.RunID, FeatureLookback: req.FeatureLookback, HoldingPeriodCandles: req.Holdings[0], InitialEquity: req.InitialEquity, Quantity: req.Quantity, Costs: req.Costs, ResultGates: req.TestGates, CandleLimit: req.CandleLimit, TradeLimit: req.TradeLimit, SnapshotLimit: req.SnapshotLimit}, validateCosts)
 }
 
-func (s *Service) evaluateHoldingSample(ctx context.Context, req HoldingWalkForwardRequest, source domain.Run, start, end time.Time, holding int) (HoldingWalkForwardSample, []domain.RegimeTrade, error) {
-	run := source
+func (s *Service) evaluateHoldingSample(ctx context.Context, source holdingSource, symbol, interval string, start, end time.Time, holding int) (HoldingWalkForwardSample, []domain.RegimeTrade, error) {
+	req, run := source.req, source.run
 	run.WindowStart, run.WindowEnd = start, end
-	g, err := s.GenerateRuleTrades(ctx, TradeGenerationRequest{Run: run, CloseWithinWindow: true, MinRegimeCoveragePct: 100, HoldingPeriodCandles: holding, Quantity: req.Quantity, Costs: req.Costs, FeatureLookback: req.FeatureLookback, CandleLimit: req.CandleLimit, TradeLimit: req.TradeLimit, SnapshotLimit: req.SnapshotLimit, ExecutionVersion: req.ExecutionVersion})
+	g, err := s.GenerateRuleTrades(ctx, TradeGenerationRequest{Run: run, Symbol: symbol, Interval: interval, CloseWithinWindow: true, MinRegimeCoveragePct: 100, HoldingPeriodCandles: holding, Quantity: req.Quantity, Costs: req.Costs, FeatureLookback: req.FeatureLookback, CandleLimit: req.CandleLimit, TradeLimit: req.TradeLimit, SnapshotLimit: req.SnapshotLimit, ExecutionVersion: req.ExecutionVersion})
 	if err != nil {
 		return HoldingWalkForwardSample{}, nil, err
 	}

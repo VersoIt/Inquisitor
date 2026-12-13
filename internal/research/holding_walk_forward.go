@@ -2,6 +2,7 @@ package research
 
 import (
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/VersoIt/Inquisitor/internal/marketdata"
@@ -13,6 +14,9 @@ const MaxHoldingWalkForwardBars = 100000
 const MaxHoldingWalkForwardWindows = 100
 const MaxHoldingWalkForwardCandidates = 16
 const MaxHoldingWalkForwardWork = 1000000
+const MaxHoldingScreenWorkers = 8
+const MaxHoldingScreenSymbols = 256
+const MaxHoldingScreenWork = 2000000
 
 type HoldingWalkForwardPlan struct {
 	Start, End                          time.Time
@@ -59,7 +63,7 @@ func HoldingWalkForwardWindows(p HoldingWalkForwardPlan) ([]TrainTestWindow, err
 		return nil, fmt.Errorf("walk-forward requires at least two complete test windows")
 	}
 	n := remaining / int64(p.TestBars)
-	work := n * (int64(p.TrainBars)*int64(len(p.Holdings)) + int64(p.TestBars))
+	work := holdingWork(p, n)
 	if n > MaxHoldingWalkForwardWindows || work > MaxHoldingWalkForwardWork {
 		return nil, fmt.Errorf("walk-forward window/work limit exceeded")
 	}
@@ -70,6 +74,33 @@ func HoldingWalkForwardWindows(p HoldingWalkForwardPlan) ([]TrainTestWindow, err
 		windows[i] = TrainTestWindow{Index: i + 1, TrainStart: start.UTC(), TrainEnd: end.UTC(), TestStart: end.UTC(), TestEnd: end.Add(time.Duration(p.TestBars) * duration).UTC()}
 	}
 	return windows, nil
+}
+
+func holdingWork(p HoldingWalkForwardPlan, windows int64) int64 {
+	return windows * (int64(p.TrainBars)*int64(len(p.Holdings)) + int64(p.TestBars))
+}
+
+// HoldingScreenWork budgets every train candidate and a full test even when
+// later selection skips that test. The complete declared universe must fit.
+func HoldingScreenWork(run Run, p HoldingWalkForwardPlan) (int64, error) {
+	if len(run.Symbols) > MaxHoldingScreenSymbols {
+		return 0, fmt.Errorf("holding screen exceeds %d symbols", MaxHoldingScreenSymbols)
+	}
+	if err := ValidateRun(run); err != nil {
+		return 0, err
+	}
+	if !p.Start.Equal(run.WindowStart) || !p.End.Equal(run.WindowEnd) || !slices.Contains(run.Intervals, p.Interval) {
+		return 0, fmt.Errorf("holding screen must use a declared interval and the entire run window")
+	}
+	windows, err := HoldingWalkForwardWindows(p)
+	if err != nil {
+		return 0, err
+	}
+	work := holdingWork(p, int64(len(windows))) * int64(len(run.Symbols))
+	if work > MaxHoldingScreenWork {
+		return 0, fmt.Errorf("holding screen requires %d bar evaluations, limit %d", work, MaxHoldingScreenWork)
+	}
+	return work, nil
 }
 
 type HoldingTrainScore struct {

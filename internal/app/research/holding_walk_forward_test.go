@@ -56,6 +56,40 @@ func newHoldingFixture(t *testing.T) holdingFixture {
 	return f
 }
 
+func TestScreenMatchesUncachedWalkForwardWithoutInventingGatePasses(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		f := newHoldingFixture(t)
+		f.req.SummaryVersion = backtest.FixedSummaryVersion
+		f.req.TrainLedgerVersion = app.HoldingTrainLedgerVersion
+		f.req.ExecutionVersion = backtest.FixedExecutionVersion
+		f.req.CandleArchiveVersion = research.HoldingCandleArchiveVersion
+		f.req.BenchmarkVersion = backtest.BenchmarkVersion
+		f.req.TestGates.Enabled = enabled
+		if !enabled {
+			f.req.TestGates = research.ResultGatePolicy{}
+		}
+		ctx := context.Background()
+		base, err := f.service.EvaluateHoldingWalkForward(ctx, f.req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		screen, err := app.EvaluateHoldingScreen(ctx, []*app.Service{f.service}, f.req, "1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := screen.Markets[0]
+		if !reflect.DeepEqual(screen.AppliedTestGates, base.AppliedTestGates) || m.Review != base.Validation.Status || m.Stability != research.HoldingInconclusive || m.CandleSHA256 != base.CandleArchive.SHA256 || !m.TestNetPnL.Equal(base.TestNetPnL) || m.TestTrades != 3 || m.PassedWindows != base.PassedWindows || m.UncheckedWindows != base.UncheckedWindows {
+			t.Fatal("screen does not match full replay", enabled, m)
+		}
+		for i, w := range m.Windows {
+			original := base.Windows[i]
+			if w.SelectedHolding != original.SelectedHolding || w.Test == nil || w.Test.GatesPassed != enabled || w.Test.GatesEnabled != enabled || w.Test.LedgerSHA256 != original.Test.LedgerSHA256 || !w.Test.BuyAndHoldNetPnL.Equal(original.TestBenchmark.BuyAndHold.NetPnL) {
+				t.Fatal("wrong test evidence or disabled gates counted as passed", enabled, w)
+			}
+		}
+	}
+}
+
 func TestHoldingWalkForwardSelectsOnTrainThenResetsOnNextTest(t *testing.T) {
 	f := newHoldingFixture(t)
 	before := f.run

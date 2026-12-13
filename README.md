@@ -90,6 +90,10 @@ after removing their best net outcome. This is a fixed-ledger diagnostic, not a 
 Its bounded read-only report cannot grant trading permission or replace the
 remaining frozen-source, stability and persisted trained-validation requirements.
 
+Use [multi-market screening](docs/research-holding-screen.md) to replay every
+symbol in a run on one declared interval. It shares a consistent read view across
+bounded workers and reports skipped and inconclusive markets alongside evaluated ones.
+
 That command now [pins all six research/feature sources to one read-only PostgreSQL snapshot](docs/research-read-snapshot.md),
 so updates during a replay cannot mix its input views. This is invocation-level
 consistency, not a permanent dataset archive or new trading authorization.

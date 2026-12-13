@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -30,16 +31,14 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-func TestSnapshotCommandUsesRealFeatureSourcesWithoutPoolFallback(t *testing.T) {
-	db, dsn := testutil.IsolatedPostgres(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
-	defer cancel()
+func seedWalkForward(t *testing.T, ctx context.Context, db *sql.DB, symbols []string) research.Run {
+	t.Helper()
 	if _, err := postgres.ApplyMigrations(ctx, db, filepath.Join("..", "..", "migrations")); err != nil {
 		t.Fatal(err)
 	}
 	at := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
 	spec := hypothesis.Hypothesis{Name: "snapshot_command", Version: "v1", Status: hypothesis.StatusDraft, Description: "Snapshot command fixture", Thesis: "Synthetic feature source test",
-		Market: hypothesis.MarketScope{Exchange: "bybit", Category: "linear", Symbols: []string{"BTCUSDT"}, Intervals: []string{"1"}}, Regime: hypothesis.RegimeScope{Allowed: []string{"RANGE"}, Blocked: []string{"NO_TRADE"}}, Direction: hypothesis.DirectionLong,
+		Market: hypothesis.MarketScope{Exchange: "bybit", Category: "linear", Symbols: symbols, Intervals: []string{"1"}}, Regime: hypothesis.RegimeScope{Allowed: []string{"RANGE"}, Blocked: []string{"NO_TRADE"}}, Direction: hypothesis.DirectionLong,
 		Signals: []hypothesis.SignalRule{{Name: "ma", Description: "Complete MA", Feature: "trend.ma20", Operator: ">", Value: "0"}}, Risk: hypothesis.RiskRules{MaxRiskPerTradePct: 0.25, MinConfidence: 70, RequireStopLoss: true}, Validation: hypothesis.ValidationRules{MinTrades: 100, RequireOutOfSample: true, RequireWalkForward: true, RequireRegimeAnalysis: true}, Costs: hypothesis.CostRules{IncludeFees: true, IncludeSpread: true, IncludeSlippage: true}}
 	raw, err := yaml.Marshal(spec)
 	if err != nil {
@@ -56,7 +55,7 @@ func TestSnapshotCommandUsesRealFeatureSourcesWithoutPoolFallback(t *testing.T) 
 	if _, err := postgres.NewHypothesisRepository(db).UpsertHypotheses(ctx, []hypothesis.Record{h}); err != nil {
 		t.Fatal(err)
 	}
-	r, err := research.NewPlannedRun(research.PlanInput{RunID: "snapshot_command_run", HypothesisName: h.Name, HypothesisVersion: h.Version, HypothesisContentSHA256: h.ContentSHA256, Exchange: "bybit", Category: "linear", Symbols: []string{"BTCUSDT"}, Intervals: []string{"1"}, WindowStart: at.Add(-6 * time.Minute), WindowEnd: at, PlannedAt: at})
+	r, err := research.NewPlannedRun(research.PlanInput{RunID: "snapshot_command_run", HypothesisName: h.Name, HypothesisVersion: h.Version, HypothesisContentSHA256: h.ContentSHA256, Exchange: "bybit", Category: "linear", Symbols: symbols, Intervals: []string{"1"}, WindowStart: at.Add(-6 * time.Minute), WindowEnd: at, PlannedAt: at})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,6 +66,18 @@ func TestSnapshotCommandUsesRealFeatureSourcesWithoutPoolFallback(t *testing.T) 
 	for i := 0; i < 306; i++ {
 		openAt := r.WindowStart.Add(time.Duration(i-300) * time.Minute)
 		candles = append(candles, marketdata.Candle{Exchange: "bybit", Category: "linear", Symbol: "BTCUSDT", Interval: "1", OpenTime: openAt, CloseTime: openAt.Add(time.Minute), Open: decimal.NewFromInt(100), High: decimal.NewFromInt(110), Low: decimal.NewFromInt(90), Close: decimal.NewFromInt(101).Add(decimal.NewFromInt(int64(i % 20)).Shift(-2)), Volume: decimal.NewFromInt(10), Turnover: decimal.NewFromInt(1000), IsClosed: true})
+	}
+	for _, symbol := range symbols {
+		if symbol == "BTCUSDT" {
+			continue
+		}
+		for _, c := range candles[:306] {
+			c.Symbol = symbol
+			if symbol == "ETHUSDT" {
+				c.Close = c.Close.Sub(decimal.NewFromInt(3))
+			}
+			candles = append(candles, c)
+		}
 	}
 	if _, err := postgres.NewCandleRepository(db).UpsertCandles(ctx, candles); err != nil {
 		t.Fatal(err)
@@ -80,6 +91,19 @@ func TestSnapshotCommandUsesRealFeatureSourcesWithoutPoolFallback(t *testing.T) 
 		trades = append(trades, marketdata.PublicTrade{Exchange: "bybit", Category: "linear", Symbol: "BTCUSDT", TradeID: fmt.Sprintf("snapshot_%d", i), Side: "Buy", Price: decimal.NewFromInt(100), Quantity: decimal.NewFromInt(1), TradeTime: entry.Add(-time.Millisecond), Sequence: int64(i + 1)})
 		books = append(books, marketdata.OrderbookSnapshot{Exchange: "bybit", Category: "linear", Symbol: "BTCUSDT", Depth: 1, Bids: []marketdata.OrderbookLevel{{Price: decimal.NewFromInt(99), Quantity: decimal.NewFromInt(1)}}, Asks: []marketdata.OrderbookLevel{{Price: decimal.NewFromInt(101), Quantity: decimal.NewFromInt(1)}}, BestBid: decimal.NewFromInt(99), BestAsk: decimal.NewFromInt(101), Spread: decimal.NewFromInt(2), SpreadBPS: decimal.NewFromInt(200), UpdateID: int64(i + 1), Sequence: int64(i + 1), ExchangeTime: entry.Add(-time.Millisecond), MatchingEngineTime: entry.Add(-time.Millisecond), CreatedAt: entry.Add(-time.Millisecond)})
 	}
+	for _, symbol := range symbols {
+		if symbol == "BTCUSDT" || symbol == "SOLUSDT" {
+			continue
+		}
+		for i := range 6 {
+			s, tr, b := states[i], trades[i], books[i]
+			s.Symbol, tr.Symbol, b.Symbol = symbol, symbol, symbol
+			tr.TradeID = symbol + tr.TradeID
+			states = append(states, s)
+			trades = append(trades, tr)
+			books = append(books, b)
+		}
+	}
 	if _, err := postgres.NewRegimeStateRepository(db).UpsertStates(ctx, states); err != nil {
 		t.Fatal(err)
 	}
@@ -89,6 +113,14 @@ func TestSnapshotCommandUsesRealFeatureSourcesWithoutPoolFallback(t *testing.T) 
 	if _, err := postgres.NewOrderbookSnapshotRepository(db).CreateOrderbookSnapshots(ctx, books); err != nil {
 		t.Fatal(err)
 	}
+	return r
+}
+
+func TestSnapshotCommandUsesRealFeatureSourcesWithoutPoolFallback(t *testing.T) {
+	db, dsn := testutil.IsolatedPostgres(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	r := seedWalkForward(t, ctx, db, []string{"BTCUSDT"})
 	costs, err := backtest.NewCostModel(0, 0, 0, 0, 1)
 	if err != nil {
 		t.Fatal(err)

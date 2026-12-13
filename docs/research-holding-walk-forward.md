@@ -5,6 +5,9 @@ versioned `train-net-holding-walk-forward-v1`. It is separate from the existing
 fixed chronological fold summary and does not reinterpret old fold flags as
 evidence of train-only parameter selection.
 
+This page describes the default single-market report. For the compact
+multi-symbol mode see [holding screen](research-holding-screen.md).
+
 ## Selection Contract
 
 The source is one persisted research run with one symbol and interval and a matching

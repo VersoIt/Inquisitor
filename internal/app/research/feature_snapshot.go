@@ -1,12 +1,56 @@
 package research
 
 import (
+	"context"
+
 	"github.com/shopspring/decimal"
 
 	appfeatures "github.com/VersoIt/Inquisitor/internal/app/features"
 	domainfeatures "github.com/VersoIt/Inquisitor/internal/features"
 	domainhypothesis "github.com/VersoIt/Inquisitor/internal/hypothesis"
 )
+
+// Only used by one serial market evaluation in a pinned snapshot. Cache the
+// immutable rule inputs, never the underlying raw books, trades or candle lists.
+const screenCacheSize = 1024
+
+type screenFeatureCache struct {
+	values map[appfeatures.ComputeRequest]domainhypothesis.FeatureSnapshot
+	keys   []appfeatures.ComputeRequest
+	next   int
+}
+
+func newScreenFeatureCache() *screenFeatureCache {
+	return &screenFeatureCache{values: make(map[appfeatures.ComputeRequest]domainhypothesis.FeatureSnapshot)}
+}
+
+func (s *Service) backtestFeatureSnapshot(ctx context.Context, req appfeatures.ComputeRequest) (domainhypothesis.FeatureSnapshot, error) {
+	if err := ctx.Err(); err != nil {
+		return domainhypothesis.FeatureSnapshot{}, err
+	}
+	cache := s.screenCache
+	if cache != nil {
+		if value, ok := cache.values[req]; ok {
+			return value, nil
+		}
+	}
+	features, err := s.featureAssembler.Compute(ctx, req)
+	if err != nil {
+		return domainhypothesis.FeatureSnapshot{}, err
+	}
+	value := hypothesisFeatureSnapshot(features)
+	if cache != nil {
+		if len(cache.keys) < screenCacheSize {
+			cache.keys = append(cache.keys, req)
+		} else {
+			delete(cache.values, cache.keys[cache.next])
+			cache.keys[cache.next] = req
+			cache.next = (cache.next + 1) % screenCacheSize
+		}
+		cache.values[req] = value
+	}
+	return value, nil
+}
 
 func hypothesisFeatureSnapshot(featureSet appfeatures.FeatureSet) domainhypothesis.FeatureSnapshot {
 	values := map[string]domainhypothesis.FeatureValue{}

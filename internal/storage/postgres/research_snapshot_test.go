@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/VersoIt/Inquisitor/internal/hypothesis"
 	"github.com/VersoIt/Inquisitor/internal/marketdata"
 	"github.com/VersoIt/Inquisitor/internal/regime"
@@ -161,6 +162,119 @@ func TestResearchSnapshotPinsAllSixSourcesBeforeAnyRepositoryRead(t *testing.T) 
 	}
 	if after.h[0].ContentSHA256 == before.h[0].ContentSHA256 || len(after.r[0].Notes) != 1 || after.c[0].Close.Equal(before.c[0].Close) || after.s[0].Confidence == before.s[0].Confidence || len(after.t) != 2 || len(after.b) != 2 {
 		t.Fatal("new snapshot failed to see committed changes")
+	}
+}
+
+func TestResearchWorkerSnapshotRejectsPartialSetupAndCommit(t *testing.T) {
+	for _, stage := range []string{"bad token", "import", "different view", "reader commit", "owner commit"} {
+		t.Run(stage, func(t *testing.T) {
+			db, mock, err := sqlmock.New()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			want := errors.New("worker snapshot failure")
+			pin := func(id string) {
+				mock.ExpectQuery("SELECT txid_current_snapshot").WillReturnRows(sqlmock.NewRows([]string{"id", "at", "isolation", "read_only"}).AddRow(id, time.Now(), "repeatable read", true))
+			}
+			mock.ExpectBegin()
+			pin("10:12:10")
+			token := "00000003-000000AB-1"
+			if stage == "bad token" {
+				token += "'invalid"
+			}
+			mock.ExpectQuery("SELECT pg_export_snapshot").WillReturnRows(sqlmock.NewRows([]string{"snapshot"}).AddRow(token))
+			if stage != "bad token" {
+				mock.ExpectBegin()
+				importView := mock.ExpectExec("SET TRANSACTION SNAPSHOT '" + token + "'")
+				if stage == "import" {
+					importView.WillReturnError(want)
+				} else {
+					importView.WillReturnResult(sqlmock.NewResult(0, 0))
+					if stage == "different view" {
+						pin("11:12:11")
+					} else {
+						pin("10:12:10")
+					}
+				}
+				switch stage {
+				case "reader commit":
+					mock.ExpectCommit().WillReturnError(want)
+				case "owner commit":
+					mock.ExpectCommit()
+				default:
+					mock.ExpectRollback()
+				}
+			}
+			if stage == "owner commit" {
+				mock.ExpectCommit().WillReturnError(want)
+			} else {
+				mock.ExpectRollback()
+			}
+			called := false
+			view, err := postgres.WithResearchReadWorkers(context.Background(), db, 2, func([]postgres.ResearchReadSources) error {
+				called = true
+				return nil
+			})
+			if err == nil || view.ID != "" || called != (stage == "reader commit" || stage == "owner commit") || db.Stats().InUse != 0 {
+				t.Fatal("partial snapshot accepted", view, err)
+			}
+			if stage != "bad token" && stage != "different view" && !errors.Is(err, want) {
+				t.Fatal(err)
+			}
+			if err := mock.ExpectationsWereMet(); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestResearchWorkerSnapshotIsolationAndCleanup(t *testing.T) {
+	db, _ := testutil.IsolatedPostgres(t)
+	db.SetMaxOpenConns(4)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if _, err := postgres.ApplyMigrations(ctx, db, filepath.Join("..", "..", "..", "migrations")); err != nil {
+		t.Fatal(err)
+	}
+	for _, count := range []int{-1, 0, 5, research.MaxHoldingScreenWorkers + 1} {
+		info, err := postgres.WithResearchReadWorkers(ctx, db, count, func([]postgres.ResearchReadSources) error {
+			t.Fatal("invalid group reached callback", count)
+			return nil
+		})
+		if err == nil || info.ID != "" || db.Stats().InUse != 0 {
+			t.Fatal(count, info, err)
+		}
+	}
+	var escaped []postgres.ResearchReadSources
+	c := testCandle(time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC), "101")
+	want := errors.New("abort after checking each reader")
+	info, err := postgres.WithResearchReadWorkers(ctx, db, 3, func(views []postgres.ResearchReadSources) error {
+		escaped = views
+		if len(views) != 3 || db.Stats().InUse != 3 {
+			t.Fatal("not one connection per worker")
+		}
+		if _, err := normalResearchSources(db).Candles.UpsertCandles(ctx, []marketdata.Candle{c}); err != nil {
+			return err
+		}
+		for i, view := range views {
+			rows, err := view.Candles.ListCandles(ctx, marketdata.CandleQuery{Exchange: c.Exchange, Category: c.Category, Symbol: c.Symbol, Interval: c.Interval, Limit: 1})
+			if err != nil || len(rows) != 0 {
+				t.Fatal("worker saw a later commit", i, err)
+			}
+			if _, err := view.Candles.UpsertCandles(ctx, []marketdata.Candle{c}); !errors.Is(err, postgres.ErrResearchSnapshotWrite) {
+				t.Fatal(i, err)
+			}
+		}
+		return want
+	})
+	if !errors.Is(err, want) || info.ID != "" || db.Stats().InUse != 0 {
+		t.Fatal(info, err)
+	}
+	for _, view := range escaped {
+		if _, err := view.Runs.ListRuns(ctx, research.Query{}); !errors.Is(err, sql.ErrTxDone) {
+			t.Fatal("worker reader remained live", err)
+		}
 	}
 }
 
