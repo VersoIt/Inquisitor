@@ -26,6 +26,7 @@ type HoldingWalkForwardRequest struct {
 	TrainLedgerVersion                     string                         `json:",omitempty"`
 	ExecutionVersion                       string                         `json:",omitempty"`
 	CandleArchiveVersion                   string                         `json:",omitempty"`
+	BenchmarkVersion                       string                         `json:",omitempty"`
 }
 
 type HoldingWalkForwardSample struct {
@@ -47,8 +48,9 @@ type HoldingWindowResult struct {
 	Window          domain.TrainTestWindow
 	Training        []HoldingTrainingResult
 	SelectedHolding int
-	Test            *HoldingWalkForwardSample `json:",omitempty"`
-	TestTrades      []domain.RegimeTrade      `json:",omitempty"`
+	Test            *HoldingWalkForwardSample     `json:",omitempty"`
+	TestTrades      []domain.RegimeTrade          `json:",omitempty"`
+	TestBenchmark   *backtest.BenchmarkComparison `json:",omitempty"`
 	TestGates       domain.ResultGateEvaluation
 	Reason          string `json:",omitempty"`
 }
@@ -233,6 +235,15 @@ func (s *Service) EvaluateHoldingWalkForward(ctx context.Context, req HoldingWal
 	if _, err := verifyHoldingReportCandleReferences(ctx, result); err != nil {
 		return HoldingWalkForwardResult{}, err
 	}
+	if req.BenchmarkVersion != "" {
+		result.Limitations = append(result.Limitations, "test benchmarks use equal fixed quantity and modeled close liquidation; not all-in returns, intrabar risk or funding-adjusted results")
+		for i, w := range result.Windows {
+			result.Windows[i].TestBenchmark, err = holdingTestBenchmark(ctx, req, result.CandleArchive, w)
+			if err != nil {
+				return HoldingWalkForwardResult{}, err
+			}
+		}
+	}
 	return result, nil
 }
 
@@ -245,6 +256,9 @@ func holdingSettingsFingerprint(run domain.Run, req HoldingWalkForwardRequest) (
 }
 
 func validateHoldingWalkForwardRequest(req HoldingWalkForwardRequest) error {
+	if req.BenchmarkVersion != "" && (req.BenchmarkVersion != backtest.BenchmarkVersion || req.CandleArchiveVersion != domain.HoldingCandleArchiveVersion) {
+		return fmt.Errorf("test benchmark requires supported benchmark and candle archive versions")
+	}
 	if req.CandleArchiveVersion != "" && (req.CandleArchiveVersion != domain.HoldingCandleArchiveVersion || req.ExecutionVersion != backtest.FixedExecutionVersion) {
 		return fmt.Errorf("candle archive requires supported archive and modeled execution versions")
 	}

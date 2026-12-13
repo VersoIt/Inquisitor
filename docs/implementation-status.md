@@ -165,6 +165,13 @@ samples, without inventing legacy observations or granting trading permission.
 Marked/intratrade risk, Sharpe/Sortino/Calmar, benchmarks and portfolio acceptance
 remain open; the historical 72/128 audit is not reclassified by this slice.
 
+The [walk-forward test benchmark](research-holding-benchmark.md) now reports
+fixed-quantity buy-and-hold and selected-strategy return, maximum drawdown on
+modeled close liquidation values, percentage-point differences and exact fee,
+spread and slippage totals. Consistency v8 reconstructs the comparisons from
+archived test inputs. This does not cover ordinary backtests, intrabar risk,
+funding or portfolio acceptance. No historical audit row is reclassified.
+
 Delivery priority: finish the original specification in verified vertical slices,
 without confusing completed infrastructure with a profitable strategy. Admission
 to paper/live remains subject to the original research and safety gates.

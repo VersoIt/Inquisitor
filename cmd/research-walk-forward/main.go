@@ -273,6 +273,7 @@ func run(ctx context.Context, args []string, out, diagnostics io.Writer) error {
 		SummaryVersion: backtest.FixedSummaryVersion, TrainLedgerVersion: app.HoldingTrainLedgerVersion,
 		ExecutionVersion:     backtest.FixedExecutionVersion,
 		CandleArchiveVersion: research.HoldingCandleArchiveVersion,
+		BenchmarkVersion:     backtest.BenchmarkVersion,
 	}
 	receipt, executeErr := executeWithReport(ctx, runner, request, out, o.reportPath, filesystem.NewReportStore(maxWalkForwardReportBytes))
 	var receiptErr error

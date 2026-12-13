@@ -102,6 +102,7 @@ func TestSnapshotCommandUsesRealFeatureSourcesWithoutPoolFallback(t *testing.T) 
 		InitialEquity: decimal.NewFromInt(1000), Quantity: decimal.NewFromInt(1), Costs: costs,
 		SummaryVersion: backtest.FixedSummaryVersion, TrainLedgerVersion: app.HoldingTrainLedgerVersion,
 		ExecutionVersion: backtest.FixedExecutionVersion, CandleArchiveVersion: research.HoldingCandleArchiveVersion,
+		BenchmarkVersion: backtest.BenchmarkVersion,
 	}, &output)
 	if err != nil {
 		t.Fatal(err)
@@ -129,6 +130,9 @@ func TestSnapshotCommandUsesRealFeatureSourcesWithoutPoolFallback(t *testing.T) 
 	}
 	if report.Validation == nil || report.Validation.Status != research.HoldingInconclusive || report.Validation.Stability != nil {
 		t.Fatal("missing policy or disabled gates claimed combined pass", report.Validation)
+	}
+	if proof.BenchmarkVersion != backtest.BenchmarkVersion || proof.BenchmarkWindows != 2 || report.Windows[0].TestBenchmark == nil {
+		t.Fatal("snapshot omitted buy-and-hold comparisons", proof)
 	}
 	for i, window := range report.Windows {
 		if report.ParameterStability.Windows[i].SelectedHolding != window.SelectedHolding || report.ParameterStability.Windows[i].WindowIndex != window.Window.Index {
@@ -204,6 +208,10 @@ func TestSnapshotCommandUsesRealFeatureSourcesWithoutPoolFallback(t *testing.T) 
 			stored, err := journal.GetHoldingDiagnostic(ctx, id)
 			if err != nil {
 				t.Fatal(err)
+			}
+			checked, err := app.VerifyHoldingReviewConsistency(ctx, stored)
+			if err != nil || checked.BenchmarkVersion != backtest.BenchmarkVersion || checked.BenchmarkWindows != 2 {
+				t.Fatal("CLI journal lost benchmark evidence", checked, err)
 			}
 			raw, err := os.ReadFile(path)
 			if err != nil || !bytes.Equal(raw, stored.ReportJSON) {

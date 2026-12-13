@@ -14,7 +14,7 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-const HoldingReviewConsistencyVersion = "holding-review-consistency-v7"
+const HoldingReviewConsistencyVersion = "holding-review-consistency-v8"
 
 type HoldingReviewConsistency struct {
 	Version               string
@@ -36,6 +36,8 @@ type HoldingReviewConsistency struct {
 	SourceCandles         int
 	CandleReferenceTrades int
 	ActivitySamples       int
+	BenchmarkVersion      string
+	BenchmarkWindows      int
 }
 
 // VerifyHoldingReviewConsistency checks summaries, metrics and captured trade rows.
@@ -223,6 +225,19 @@ func VerifyHoldingReviewConsistency(ctx context.Context, d domain.HoldingDiagnos
 	if err != nil {
 		return HoldingReviewConsistency{}, err
 	}
+	benchmarkWindows := 0
+	for _, w := range r.Windows {
+		expected, err := holdingTestBenchmark(ctx, r.Settings, r.CandleArchive, w)
+		if err != nil {
+			return HoldingReviewConsistency{}, err
+		}
+		if !holdingJSONEqual(expected, w.TestBenchmark) {
+			return HoldingReviewConsistency{}, fmt.Errorf("window %d test benchmark mismatch", w.Window.Index)
+		}
+		if expected != nil {
+			benchmarkWindows++
+		}
+	}
 	var archiveHash string
 	sourceCandles := 0
 	if r.CandleArchive != nil {
@@ -238,7 +253,8 @@ func VerifyHoldingReviewConsistency(ctx context.Context, d domain.HoldingDiagnos
 		ExecutionVersion: r.Settings.ExecutionVersion, ExecutionTrades: executionTrades,
 		CandleArchiveVersion: r.Settings.CandleArchiveVersion, CandleArchiveSHA256: archiveHash,
 		SourceCandles: sourceCandles, CandleReferenceTrades: references,
-		ActivitySamples: activitySamples,
+		ActivitySamples:  activitySamples,
+		BenchmarkVersion: r.Settings.BenchmarkVersion, BenchmarkWindows: benchmarkWindows,
 	}, nil
 }
 

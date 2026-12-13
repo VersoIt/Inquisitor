@@ -144,6 +144,11 @@ Consistency v7 reconstructs present activity from captured train/test rows and
 reports `activity_samples`; legacy missing observations are not invented.
 These are descriptive closed-trade statistics, not marked-equity risk or approval.
 
+New walk-forward CLI reports [compare each selected test against buy and hold](docs/research-holding-benchmark.md)
+at equal fixed quantity. The comparison includes candle-close drawdowns, net
+returns and separate fee, spread and slippage totals. Verification v8 rebuilds
+both paths from archived candles and test trades before verified export.
+
 ## Current Scope
 
 This repository has progressed from the Phase 1 market-data foundation through research and paper-validation lifecycle slices, and has started the Phase 7 risk boundary:

@@ -2,7 +2,7 @@
 
 Optional `cmd/research-walk-forward-report -verify-review` checks a captured
 walk-forward review before exporting any report bytes. Version
-`holding-review-consistency-v7` verifies agreement with **recorded summaries,
+`holding-review-consistency-v8` verifies agreement with **recorded summaries,
 metrics and captured trades**, not the correctness of their market-data
 inputs or execution model.
 It is a limited consistency check, not a trusted semantic importer or approval.
@@ -48,6 +48,9 @@ such contradictions, but does not authenticate the evidence's origin.
 - Present [closed-trade activity](research-trade-activity.md) is reconstructed
   from captured train/test rows, including holding/exposure time, realized drawdown
   duration, extrema and losing sequence. Missing legacy observations are not added.
+- With the frozen [test benchmark](research-holding-benchmark.md), both strategy
+  and passive paths, all close drawdowns and cost totals are recomputed. Skipped
+  tests and archives without the frozen version cannot claim comparisons.
 - Applied policies are derived from frozen settings. Test gate checks, reasons
   and eligibility are recomputed from captured metrics; no claimed pass is trusted.
 - Skipped/checked/failed counters, aggregate test PnL and the legacy test-only
@@ -67,6 +70,8 @@ not authenticated historical fills or prices.
 `candle_reference_trades` identify captured price inputs and their checked use.
 `activity_samples` counts present activity objects actually reconstructed from
 captured rows, not legacy train aggregates without rows or missing activity.
+`benchmark_version` and `benchmark_windows` identify the comparison model and
+the number of selected test windows actually reconstructed.
 `CHECKS_FAILED` and
 `INCONCLUSIVE` reviews can be internally consistent; successful verification
 does not convert them into a passing strategy. Verification creates no new journal
@@ -109,7 +114,7 @@ bytes are never repaired, rewritten or upgraded by this check.
 
 The opt-in decoder rejects duplicate keys (including ordinary case aliases),
 unknown typed fields, excessive nesting/arrays/scalars and unsafe decimal scales
-before arithmetic. Verification v7 caps depth at 32, scalar strings at 4096 bytes,
+before arithmetic. Verification v8 caps depth at 32, scalar strings at 4096 bytes,
 numeric tokens at 1024, object fields at 256, windows at 100, train candidates at
 16, checks at 128, regime groups at 32 and combined captured train/test trades at 100000.
 Source candles have a separate global 100000-row cap.
