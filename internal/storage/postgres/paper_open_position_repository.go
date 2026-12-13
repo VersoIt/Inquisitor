@@ -53,6 +53,12 @@ func (r *PaperOpenPositionRepository) RecordOpenPosition(ctx context.Context, po
 }
 
 func (r *PaperOpenPositionRepository) ListOpenPositions(ctx context.Context, query domainpaper.OpenPositionQuery) ([]domainpaper.OpenPosition, error) {
+	return listOpenPositions(ctx, r.db, query)
+}
+
+func listOpenPositions(ctx context.Context, db interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}, query domainpaper.OpenPositionQuery) ([]domainpaper.OpenPosition, error) {
 	if err := domainpaper.ValidateOpenPositionQuery(query); err != nil {
 		return nil, err
 	}
@@ -60,7 +66,7 @@ func (r *PaperOpenPositionRepository) ListOpenPositions(ctx context.Context, que
 	if limit <= 0 {
 		limit = 1000
 	}
-	rows, err := r.db.QueryContext(ctx, `
+	rows, err := db.QueryContext(ctx, `
 		SELECT position_id, fill_id, ticket_id, validation_id, decision_id, intent_id, exchange, category, symbol,
 		       interval, side, quantity::text, entry_price::text, entry_notional::text, entry_fee::text,
 		       stop_loss::text, take_profit::text, leverage::text, planned_max_loss::text, open_risk::text,

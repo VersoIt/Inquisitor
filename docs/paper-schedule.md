@@ -68,6 +68,9 @@ profiles only in separate authorized PAPER validations with comparable inputs.
 Different execution times and books can change the results. This is not a
 paired backtest or an automatic profile selector.
 
+For a sensitivity check on one settled sequence, see the [risk stress report](paper-risk-stress.md).
+Its five fractions are not scheduler settings and do not change this table.
+
 The final JSON is an invocation summary, not a balance statement. It includes
 the active profile, risk cap, total and idle checks, newly recorded signals,
 execution checks and observed settlements/cancellations. Replayed signals

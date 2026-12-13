@@ -79,6 +79,10 @@ Normal inspection may return a blocked report successfully. `-require-flat` writ
 that same report, then exits nonzero when blocked. Corruption/storage failures
 produce no successful snapshot. Connection parser errors do not disclose the DSN.
 
+Use the separate [risk stress report](paper-risk-stress.md) with `-risk-stress`
+to analyze a settled trade sequence, not to check current readiness. This option
+cannot be combined with `-require-flat`.
+
 ## Verification
 
 Migration 030 adds a database-sourced `Revision` to the same account snapshot.

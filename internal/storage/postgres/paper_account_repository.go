@@ -16,6 +16,19 @@ func NewPaperAccountRepository(db *sql.DB) *PaperAccountRepository {
 
 // All ledger components and inventory counts share one database snapshot.
 func (r *PaperAccountRepository) LoadPaperAccountLedger(ctx context.Context, q paper.AccountLedgerQuery) (paper.AccountLedger, error) {
+	return r.loadLedger(ctx, q, nil)
+}
+
+func (r *PaperAccountRepository) LoadPaperRiskStressLedger(ctx context.Context, q paper.AccountLedgerQuery) (paper.RiskStressLedger, error) {
+	var positions []paper.OpenPosition
+	account, err := r.loadLedger(ctx, q, &positions)
+	if err != nil {
+		return paper.RiskStressLedger{}, err
+	}
+	return paper.RiskStressLedger{Account: account, Positions: positions}, nil
+}
+
+func (r *PaperAccountRepository) loadLedger(ctx context.Context, q paper.AccountLedgerQuery, positions *[]paper.OpenPosition) (paper.AccountLedger, error) {
 	if err := ctx.Err(); err != nil {
 		return paper.AccountLedger{}, err
 	}
@@ -36,6 +49,16 @@ func (r *PaperAccountRepository) LoadPaperAccountLedger(ctx context.Context, q p
 	}
 	if _, err := paper.BuildAccountSnapshot(out, q.AsOf); err != nil {
 		return paper.AccountLedger{}, err
+	}
+	if positions != nil {
+		rows, err := listOpenPositions(ctx, tx, paper.OpenPositionQuery{ValidationID: q.ValidationID, Limit: paper.MaxAccountLedgerRows + 1})
+		if err != nil {
+			return paper.AccountLedger{}, err
+		}
+		if len(rows) > paper.MaxAccountLedgerRows || len(rows) != out.Inventory.Positions {
+			return paper.AccountLedger{}, fmt.Errorf("incomplete or oversized position ledger")
+		}
+		*positions = rows
 	}
 	if err := tx.Commit(); err != nil {
 		return paper.AccountLedger{}, err

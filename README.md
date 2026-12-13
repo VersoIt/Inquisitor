@@ -48,6 +48,8 @@ layer. It does not fill orders; the bounded operator path is described below.
 `cmd/paper-account` now [inspects a reconciled paper account](docs/paper-account.md)
 from persisted journals. Risk-account fields are supplied only for a RUNNING,
 fully flat ledger; open/pending or inconsistent state cannot become a fake balance.
+Use [offline risk stress](docs/paper-risk-stress.md) to compare five hypothetical
+sizes on the same settled trades, with doubled fees and best-trade removal.
 
 `cmd/paper-market` now [inspects sourced paper market data](docs/paper-market.md)
 from a coherent database snapshot, recomputing causal features and band-limited

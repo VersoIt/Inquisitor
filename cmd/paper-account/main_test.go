@@ -10,12 +10,15 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/VersoIt/Inquisitor/internal/backtest"
 	"github.com/VersoIt/Inquisitor/internal/clock"
 	"github.com/VersoIt/Inquisitor/internal/config"
 	"github.com/VersoIt/Inquisitor/internal/paper"
 	"github.com/VersoIt/Inquisitor/internal/testutil"
+	"github.com/shopspring/decimal"
 )
 
 type ledgerReader struct {
@@ -92,6 +95,83 @@ func TestPaperAccountCommandReadOnlyReadyAndBlockedModes(t *testing.T) {
 				t.Fatal("DSN leaked")
 			}
 		})
+	}
+}
+
+type stressSource struct {
+	ledger  paper.RiskStressLedger
+	queries []paper.AccountLedgerQuery
+}
+
+func (s *stressSource) LoadPaperRiskStressLedger(_ context.Context, q paper.AccountLedgerQuery) (paper.RiskStressLedger, error) {
+	s.queries = append(s.queries, q)
+	return s.ledger, nil
+}
+
+func TestPaperRiskStressShortReport(t *testing.T) {
+	f := testutil.PaperApproval(t)
+	v := f.Evidence.Validation
+	d := decimal.NewFromInt
+	p := paper.OpenPosition{
+		PositionID: "p", FillID: "f", TicketID: "t", DecisionID: "d", IntentID: "i", ValidationID: v.ValidationID,
+		Exchange: "bybit", Category: "linear", Symbol: "BTCUSDT", Interval: "1", Side: paper.OrderSideShort,
+		Quantity: d(1), EntryPrice: d(100), EntryNotional: d(100), StopLoss: d(105), TakeProfit: d(90),
+		Leverage: d(1), PlannedMaxLoss: d(5), OpenRisk: d(5), OpenedAt: f.Now, RecordedAt: f.Now,
+	}
+	at := f.Now.Add(time.Minute)
+	c, err := paper.NewPositionClose(paper.PositionCloseInput{
+		Position: p, CloseID: "c", CloseReason: paper.PositionCloseReasonTakeProfit, Liquidity: backtest.LiquidityTaker,
+		ExitMidPrice: d(90), ExitPrice: d(90), ClosedAt: at, RecordedAt: at,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := paper.NewEquityEvent(paper.EquityEventInput{Close: c, EventID: "e", Sequence: 1, EquityBefore: v.InitialBalance, RecordedAt: at})
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := &stressSource{ledger: paper.RiskStressLedger{Positions: []paper.OpenPosition{p}, Account: paper.AccountLedger{
+		Validation: v, Events: []paper.EquityEvent{e}, Closes: []paper.PositionClose{c}, Revision: 6,
+		Inventory: paper.AccountInventory{Tickets: 1, Fills: 1, Positions: 1, Closes: 1, Events: 1},
+	}}}
+	for _, id := range []string{v.ValidationID, "other"} {
+		t.Run(id, func(t *testing.T) {
+			standard := &ledgerReader{}
+			deps := commandDependencies(t, standard)
+			deps.stressReader = func(*sql.DB) paper.RiskStressReader { return src }
+			deps.clock = clock.FixedClock{Time: at.Add(999 * time.Nanosecond)}
+			src.queries = nil
+			var output bytes.Buffer
+			err := run(t.Context(), []string{"-validation-id", id, "-risk-stress"}, &output, deps)
+			if standard.calls != 0 || len(src.queries) != 1 || src.queries[0].ValidationID != id || !src.queries[0].AsOf.Equal(at) {
+				t.Fatal("wrong ledger request", src.queries)
+			}
+			if id != v.ValidationID {
+				if err == nil || output.Len() != 0 {
+					t.Fatal("foreign report returned", output.String())
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			var report paper.RiskStressReport
+			if err := json.Unmarshal(output.Bytes(), &report); err != nil {
+				t.Fatal(err)
+			}
+			if report.Version != paper.RiskStressVersion || report.Revision != 6 || len(report.Scenarios) != 5 || len(report.Limitations) == 0 ||
+				report.MeanNetR.String() != "2" || report.Scenarios[4].ObservedCosts.ReturnPct.String() != "2" ||
+				strings.Contains(output.String(), "test-dsn") || strings.Contains(output.String(), "FlatLedgerReady") {
+				t.Fatal(output.String())
+			}
+		})
+	}
+}
+
+func TestPaperRiskStressCannotBeCombinedWithReadiness(t *testing.T) {
+	d := dependencies{lookupEnv: func(string) (string, bool) { t.Fatal("unexpected DSN read"); return "", false }}
+	if err := run(context.Background(), []string{"-validation-id", "id", "-require-flat", "-risk-stress"}, io.Discard, d); err == nil {
+		t.Fatal("combined readiness and stress accepted")
 	}
 }
 

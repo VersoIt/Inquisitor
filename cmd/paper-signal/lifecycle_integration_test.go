@@ -242,6 +242,15 @@ func TestLifecyclePostgresSettlementAndRecovery(t *testing.T) {
 				t.Fatal("ledger did not reconcile", account, err)
 			}
 			c := ledger.Closes[0]
+			stress, err := apppaper.ComparePaperRisk(ctx, postgres.NewPaperAccountRepository(f.db), clock.FixedClock{Time: exitAt.Add(2 * time.Hour)}, f.req.ValidationID)
+			if err != nil || stress.Trades != 1 || stress.Revision != before+5 || !stress.ObservedNetPnL.Equal(c.NetPnL) || !stress.ObservedFees.Equal(c.Fees) || len(stress.Scenarios) != 5 || f.revision(t) != before+5 {
+				t.Fatal("stress comparison failed to reconcile settled ledger", stress, err)
+			}
+			for _, scenario := range stress.Scenarios {
+				if scenario.WithoutBest != nil || scenario.ObservedCosts.NetPnL.IsPositive() != (tc.exit > 100) || !scenario.DoubleFees.NetPnL.LessThan(scenario.ObservedCosts.NetPnL) {
+					t.Fatal("invalid single-trade stress comparison", scenario)
+				}
+			}
 			if !c.EntryFee.IsPositive() || !c.ExitFee.IsPositive() || !c.ExitPrice.Sub(c.EntryPrice).Mul(c.Quantity).Sub(c.EntryFee).Sub(c.ExitFee).Equal(settlement.NetPnL) {
 				t.Fatal("net PnL does not include both fees", c)
 			}

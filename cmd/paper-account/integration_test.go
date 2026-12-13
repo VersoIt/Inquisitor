@@ -70,6 +70,10 @@ func TestPaperAccountCommandPostgresLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	inspect(false)
+	var empty bytes.Buffer
+	if err := run(ctx, []string{"-validation-id", planned.ValidationID, "-risk-stress"}, &empty, deps); err == nil || empty.Len() != 0 {
+		t.Fatal("empty ledger produced risk results")
+	}
 	cancelled, err := paper.CancelValidation(f.Evidence.Validation, f.Now, "operator stop")
 	if err != nil {
 		t.Fatal(err)
