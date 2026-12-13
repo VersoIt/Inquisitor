@@ -54,7 +54,8 @@ the original historical receipt on retry, without re-sourcing or advancing any
 stage. This remains readable after revocation/staleness with the same configured
 policy checksum, but never authorizes entry. Changed IDs, scope or policy conflict.
 Every actual new evaluation needs its own stable run ID; this is run-level
-idempotency, not an autonomous one-evaluation-per-candle scheduler.
+idempotency, not candle scheduling. The separate [scheduled execution profile](paper-schedule.md)
+assigns its own IDs and must not share a validation with this mode.
 
 [Ticket cancellation](paper-ticket-cancellation.md) preserves completed receipts
 as historical evidence. They do not prove the ticket is still active. A cancelled
@@ -99,6 +100,6 @@ unfinished inputs without revision proof require reconciliation, not auto-resume
 Market/account reads remain individually coherent, not one cross-source atomic
 capital reservation. Global/marked portfolio accounting, admission for unmanaged
 validations, exact research-to-code/
-config provenance, autonomous scheduling, other strategy profiles and sustained
+config provenance, always-on scheduling, other strategy profiles and sustained
 live-data paper acceptance remain outstanding.
 No production-readiness or profitability claim follows from these tests.

@@ -31,7 +31,8 @@ The first check is immediate. The delay between subsequent checks is 100ms
 to 1m (default 1s), with 1-3600 checks (default 1) and a total timeout of
 at most 1h (default 15s). Set a deadline that includes processing time.
 A new evaluation needs a new, explicit run ID. There is no background process
-or automatic evaluation of the next candle.
+or automatic evaluation of the next candle in this mode. For a separate,
+dedicated validation see [bounded candle scheduling](paper-schedule.md).
 
 ## Read the result
 

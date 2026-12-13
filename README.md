@@ -60,7 +60,9 @@ recoverable receipts. By default it stops at the ticket. The opt-in
 ticket through a simulated fill, protective exit and equity accounting. Neither
 mode places exchange orders. [Database account fencing](docs/paper-account-fence.md) now also
 protects managed run/ticket/fill boundaries from stale accounts and legacy bypass.
-Autonomous scheduling and global portfolio admission remain open.
+The [bounded candle scheduler](docs/paper-schedule.md) can resume a dedicated
+trend validation and process successive fresh candles with a fixed PAPER risk
+cap. Always-on deployment and global portfolio admission remain open.
 
 Configured PAPER risk now [reserves modeled entry costs during sizing](docs/paper-entry-cost-sizing.md)
 before rounding to whole lots. Audit evidence records the version and reserve;

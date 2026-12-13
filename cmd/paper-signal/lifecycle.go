@@ -19,6 +19,7 @@ import (
 )
 
 type lifecycleOptions struct {
+	scheduleProfile  string
 	age              time.Duration
 	stopATR, targetR decimal.Decimal
 	ticks            int
@@ -41,11 +42,11 @@ func runLifecycle(ctx context.Context, db *sql.DB, cfg *config.Config, c clock.C
 	if err != nil {
 		return err
 	}
-	signals, err := buildProfile(db, cfg, c, o.age, o.stopATR, o.targetR, &costs)
+	signals, err := buildProfile(db, cfg, c, o.age, o.stopATR, o.targetR, &costs, o.scheduleProfile)
 	if err != nil {
 		return err
 	}
-	policy, err := cfg.TradeRiskPolicy()
+	policy, err := paperRiskPolicy(cfg, o.scheduleProfile)
 	if err != nil {
 		return err
 	}
@@ -72,6 +73,18 @@ func runLifecycle(ctx context.Context, db *sql.DB, cfg *config.Config, c clock.C
 	if err != nil {
 		return err
 	}
+	if o.scheduleProfile != "" {
+		report, err := monitorSchedule(ctx, signals, worker, req, o)
+		if err != nil {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		report.RiskProfile = o.scheduleProfile
+		report.RiskPerTradeCapPct = policy.RiskPerTradePct
+		return json.NewEncoder(out).Encode(report)
+	}
 	report, err := monitorSignal(ctx, signals, worker, req, o)
 	if err != nil {
 		return err
@@ -87,6 +100,10 @@ func monitorSignal(ctx context.Context, signals runner, worker lifecycleWorker, 
 	if err != nil {
 		return lifecycleReport{}, err
 	}
+	return monitorReceipt(ctx, result, worker, req, o)
+}
+
+func monitorReceipt(ctx context.Context, result appstrategy.RunSourcedPaperResult, worker lifecycleWorker, req appstrategy.RunSourcedPaperRequest, o lifecycleOptions) (lifecycleReport, error) {
 	if err := ctx.Err(); err != nil {
 		return lifecycleReport{}, err
 	}
@@ -110,14 +127,7 @@ func monitorSignal(ctx context.Context, signals runner, worker lifecycleWorker, 
 		return lifecycleReport{}, fmt.Errorf("unsupported paper signal outcome")
 	}
 	for i := range o.ticks {
-		if i > 0 {
-			select {
-			case <-ctx.Done():
-				return lifecycleReport{}, ctx.Err()
-			case <-time.After(o.poll):
-			}
-		}
-		if err := ctx.Err(); err != nil {
+		if err := waitForTick(ctx, i, o.poll); err != nil {
 			return lifecycleReport{}, err
 		}
 		progress, err := worker.Advance(ctx, req.ValidationID, r)

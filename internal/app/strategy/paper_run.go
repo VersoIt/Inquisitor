@@ -29,6 +29,7 @@ type PaperRunCycle interface {
 }
 
 type PaperRunDependencies struct {
+	Schedule  *PaperSchedule
 	Market    PaperRunMarketSource
 	Account   PaperRunAccountSource
 	Approvals PaperRunApprovals
@@ -76,7 +77,11 @@ func (s *PaperRunService) Run(ctx context.Context, req RunSourcedPaperRequest) (
 	if s == nil || s.deps.Clock == nil || s.deps.Market == nil || s.deps.Account == nil || s.deps.Approvals == nil || s.deps.Cycle == nil || s.deps.Journal == nil || s.deps.Locker == nil || s.deps.Tickets == nil {
 		return RunSourcedPaperResult{}, fmt.Errorf("paper runner is required")
 	}
-	if err := strategy.ValidatePaperRunID(req.RunID); err != nil {
+	if s.deps.Schedule != nil {
+		if req.RunID != "" || !s.settings.TradingEnabled || s.deps.Schedule.Source == nil || s.deps.Schedule.MaxDataAge <= 0 {
+			return RunSourcedPaperResult{}, fmt.Errorf("scheduled PAPER requires enabled trading, a bounded source and no explicit run ID")
+		}
+	} else if err := strategy.ValidatePaperRunID(req.RunID); err != nil {
 		return RunSourcedPaperResult{}, err
 	}
 	for _, id := range []string{req.ApprovalID, req.ValidationID} {
@@ -89,7 +94,16 @@ func (s *PaperRunService) Run(ctx context.Context, req RunSourcedPaperRequest) (
 	}
 	var out RunSourcedPaperResult
 	err := s.deps.Locker.WithPaperAdmissionLock(ctx, req.ValidationID, func(ctx context.Context) error {
-		record, err := s.deps.Journal.LoadPaperRun(ctx, req.RunID)
+		slot := paperSlot{id: req.RunID}
+		if s.deps.Schedule != nil {
+			var err error
+			slot, err = s.nextPaperSlot(ctx, req)
+			if err != nil {
+				return err
+			}
+			req.RunID = slot.id
+		}
+		record, err := s.loadSlot(ctx, slot)
 		existing := err == nil
 		if err != nil && !errors.Is(err, strategy.ErrPaperRunNotFound) {
 			return err
@@ -99,7 +113,7 @@ func (s *PaperRunService) Run(ctx context.Context, req RunSourcedPaperRequest) (
 				return err
 			}
 			in := record.Input
-			if in.ApprovalID != req.ApprovalID || in.ValidationID != req.ValidationID || in.Market.Query.Scope != req.Scope || in.ConfigSHA256 != s.settings.ConfigSHA256 || in.Runtime.TradingEnabled != s.settings.TradingEnabled || in.AllowShort != s.settings.AllowShort {
+			if in.RunID != req.RunID || !s.matchesRun(in, req) || !slot.close.IsZero() && !in.Market.Current.CloseTime.Equal(slot.close) {
 				return strategy.ErrPaperRunConflict
 			}
 			if in.CreatedAt.After(s.deps.Clock.Now()) {
@@ -122,9 +136,15 @@ func (s *PaperRunService) Run(ctx context.Context, req RunSourcedPaperRequest) (
 				return err
 			}
 		} else {
+			if s.deps.Schedule == nil && strings.HasPrefix(req.RunID, PaperSchedulePrefix) {
+				return fmt.Errorf("new scheduled PAPER run IDs are reserved")
+			}
 			market, err := s.deps.Market.Snapshot(ctx, req.Scope)
 			if err != nil {
 				return fmt.Errorf("source paper market: %w", err)
+			}
+			if !slot.close.IsZero() && !market.Current.CloseTime.Equal(slot.close) {
+				return fmt.Errorf("paper schedule candle changed before input freeze")
 			}
 			account, err := s.deps.Account.Snapshot(ctx, req.ValidationID)
 			if err != nil {
@@ -136,8 +156,12 @@ func (s *PaperRunService) Run(ctx context.Context, req RunSourcedPaperRequest) (
 			if market.Query.Scope != req.Scope {
 				return fmt.Errorf("paper source returned foreign market")
 			}
+			created := s.now()
+			if !slot.close.IsZero() && !s.deps.Schedule.current(req.Scope, created, slot.close) {
+				return fmt.Errorf("scheduled PAPER candle expired before input freeze")
+			}
 			in, err := strategy.NewPaperRunInput(strategy.PaperRunInput{RunID: req.RunID, ApprovalID: req.ApprovalID, ValidationID: req.ValidationID, ConfigSHA256: s.settings.ConfigSHA256,
-				CreatedAt: s.now(), Market: market, Account: account, Runtime: risk.RuntimeState{Mode: risk.ModePaper, TradingEnabled: s.settings.TradingEnabled}, AllowShort: s.settings.AllowShort})
+				CreatedAt: created, Market: market, Account: account, Runtime: risk.RuntimeState{Mode: risk.ModePaper, TradingEnabled: s.settings.TradingEnabled}, AllowShort: s.settings.AllowShort})
 			if err != nil {
 				return err
 			}
@@ -196,7 +220,7 @@ func (s *PaperRunService) Run(ctx context.Context, req RunSourcedPaperRequest) (
 	if err := ctx.Err(); err != nil {
 		return RunSourcedPaperResult{}, err
 	}
-	if out.Receipt.RunID != req.RunID {
+	if req.RunID == "" || out.Receipt.RunID != req.RunID {
 		return RunSourcedPaperResult{}, fmt.Errorf("paper admission lock returned without a completed callback")
 	}
 	return out, nil

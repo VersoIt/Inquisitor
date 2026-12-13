@@ -48,7 +48,9 @@ func run(ctx context.Context, args []string, out io.Writer, d dependencies) erro
 	f := flag.NewFlagSet("paper-signal", flag.ContinueOnError)
 	f.SetOutput(out)
 	path := f.String("config", "configs/config.example.yaml", "validated PAPER config")
-	execute := f.Bool("execute", false, "arm one sourced PAPER evaluation; no fills unless -lifecycle is also set")
+	execute := f.Bool("execute", false, "arm sourced PAPER evaluation; no fills unless -lifecycle is also set")
+	schedule := f.Bool("schedule", false, "evaluate successive fresh closed candles; requires -lifecycle and no -run-id")
+	profile := f.String("risk-profile", "", "schedule only: quarter, half or base (default) of configured PAPER risk per trade")
 	lifecycle := f.Bool("lifecycle", false, "monitor one managed signal through simulated entry, exit and accounting; no exchange calls")
 	ticks := f.Int("ticks", 1, "maximum lifecycle checks (1-3600)")
 	poll := f.Duration("poll", time.Second, "delay between lifecycle checks (100ms-1m)")
@@ -70,12 +72,28 @@ func run(ctx context.Context, args []string, out io.Writer, d dependencies) erro
 	if !*execute || f.NArg() != 0 || *timeout <= 0 || *age <= 0 || *age > 24*time.Hour {
 		return fmt.Errorf("paper-signal requires -execute=true, positive bounded durations and no positional arguments")
 	}
-	var polling bool
-	f.Visit(func(v *flag.Flag) { polling = polling || v.Name == "ticks" || v.Name == "poll" })
+	var polling, profileSet bool
+	f.Visit(func(v *flag.Flag) {
+		polling = polling || v.Name == "ticks" || v.Name == "poll"
+		profileSet = profileSet || v.Name == "risk-profile"
+	})
 	if polling && !*lifecycle || *ticks < 1 || *ticks > 3600 || *poll < 100*time.Millisecond || *poll > time.Minute || *lifecycle && *timeout > time.Hour {
 		return fmt.Errorf("lifecycle requires 1-3600 checks, 100ms-1m polling and at most 1h total timeout")
 	}
-	if err := strategy.ValidatePaperRunID(*runID); err != nil {
+	if profileSet && !*schedule {
+		return fmt.Errorf("risk-profile requires scheduled PAPER")
+	}
+	if *schedule {
+		if !profileSet {
+			*profile = "base"
+		}
+		if _, err := profileFactor(*profile); err != nil {
+			return err
+		}
+		if !*lifecycle || *runID != "" {
+			return fmt.Errorf("scheduled PAPER requires -lifecycle and no explicit -run-id")
+		}
+	} else if err := strategy.ValidatePaperRunID(*runID); err != nil {
 		return err
 	}
 	for _, id := range []string{*approvalID, *validationID} {
@@ -154,7 +172,7 @@ func run(ctx context.Context, args []string, out io.Writer, d dependencies) erro
 	defer db.Close()
 	req := appstrategy.RunSourcedPaperRequest{RunID: *runID, ApprovalID: *approvalID, ValidationID: *validationID, Scope: scope}
 	if *lifecycle {
-		return runLifecycle(ctx, db, cfg, d.clock, req, lifecycleOptions{*age, stopATR, targetR, *ticks, *poll}, out)
+		return runLifecycle(ctx, db, cfg, d.clock, req, lifecycleOptions{age: *age, stopATR: stopATR, targetR: targetR, ticks: *ticks, poll: *poll, scheduleProfile: *profile}, out)
 	}
 	service, err := d.build(db, cfg, d.clock, *age, stopATR, targetR)
 	if err != nil {
@@ -177,15 +195,15 @@ func run(ctx context.Context, args []string, out io.Writer, d dependencies) erro
 }
 
 func buildRunner(db *sql.DB, cfg *config.Config, c clock.Clock, age time.Duration, stopATR, targetR decimal.Decimal) (runner, error) {
-	return buildProfile(db, cfg, c, age, stopATR, targetR, nil)
+	return buildProfile(db, cfg, c, age, stopATR, targetR, nil, "")
 }
 
-func buildProfile(db *sql.DB, cfg *config.Config, c clock.Clock, age time.Duration, stopATR, targetR decimal.Decimal, execution *backtest.CostModel) (runner, error) {
+func buildProfile(db *sql.DB, cfg *config.Config, c clock.Clock, age time.Duration, stopATR, targetR decimal.Decimal, execution *backtest.CostModel, scheduleProfile string) (runner, error) {
 	mp, err := cfg.PaperMarketPolicy(age)
 	if err != nil {
 		return nil, err
 	}
-	rp, err := cfg.TradeRiskPolicy()
+	rp, err := paperRiskPolicy(cfg, scheduleProfile)
 	if err != nil {
 		return nil, err
 	}
@@ -246,5 +264,16 @@ func buildProfile(db *sql.DB, cfg *config.Config, c clock.Clock, age time.Durati
 		}
 	}
 	runs := postgres.NewPaperRunRepository(db)
-	return appstrategy.NewPaperRunService(appstrategy.PaperRunDependencies{Market: market, Account: apppaper.NewAccountSnapshotService(postgres.NewPaperAccountRepository(db), c), Approvals: approvals, Cycle: cycle, Journal: runs, Locker: runs, Tickets: tickets, Clock: c}, appstrategy.PaperRunSettings{ConfigSHA256: hash, TradingEnabled: cfg.Trading.Enabled, AllowShort: cfg.Trading.AllowShort})
+	deps := appstrategy.PaperRunDependencies{Market: market, Account: apppaper.NewAccountSnapshotService(postgres.NewPaperAccountRepository(db), c), Approvals: approvals, Cycle: cycle, Journal: runs, Locker: runs, Tickets: tickets, Clock: c}
+	if scheduleProfile != "" {
+		if execution == nil {
+			return nil, fmt.Errorf("scheduled PAPER requires guarded execution")
+		}
+		hash, err = research.ExperimentHash(struct{ Version, Profile, RiskProfile string }{"paper-candle-schedule-v1", hash, scheduleProfile})
+		if err != nil {
+			return nil, err
+		}
+		deps.Schedule = &appstrategy.PaperSchedule{Source: runs, MaxDataAge: mp.MaxDataAge}
+	}
+	return appstrategy.NewPaperRunService(deps, appstrategy.PaperRunSettings{ConfigSHA256: hash, TradingEnabled: cfg.Trading.Enabled, AllowShort: cfg.Trading.AllowShort})
 }
