@@ -30,7 +30,22 @@ func (r *PaperAccountRepository) LoadPaperAccountLedger(ctx context.Context, q p
 		return paper.AccountLedger{}, err
 	}
 	defer tx.Rollback()
+	out, err := readAccountLedger(ctx, tx, q)
+	if err != nil {
+		return paper.AccountLedger{}, err
+	}
+	if _, err := paper.BuildAccountSnapshot(out, q.AsOf); err != nil {
+		return paper.AccountLedger{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return paper.AccountLedger{}, err
+	}
+	return out, nil
+}
+
+func readAccountLedger(ctx context.Context, tx *sql.Tx, q paper.AccountLedgerQuery) (paper.AccountLedger, error) {
 	var out paper.AccountLedger
+	var err error
 	out.Validation, err = scanPaperValidationRecord(tx.QueryRowContext(ctx, `SELECT validation_id,run_id,status,status_reason,mode,initial_balance::text,minimum_days,reasons_json::text,planned_at,started_at,completed_at,cancelled_at FROM paper_validation_records WHERE validation_id=$1`, q.ValidationID))
 	if err != nil {
 		return paper.AccountLedger{}, fmt.Errorf("load account validation: %w", err)
@@ -58,12 +73,6 @@ func (r *PaperAccountRepository) LoadPaperAccountLedger(ctx context.Context, q p
 	)
 	if err != nil {
 		return paper.AccountLedger{}, fmt.Errorf("read account inventory: %w", err)
-	}
-	if _, err := paper.BuildAccountSnapshot(out, q.AsOf); err != nil {
-		return paper.AccountLedger{}, err
-	}
-	if err := tx.Commit(); err != nil {
-		return paper.AccountLedger{}, err
 	}
 	return out, nil
 }

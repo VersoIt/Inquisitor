@@ -151,6 +151,12 @@ func TestPaperEquityEventRepositoryIntegrationTableDriven(t *testing.T) {
 		t.Fatalf("insert paper open position fixture: %v", err)
 	}
 	assertAccount(t, "active_positions_require_marked_accounting", runningValidation.InitialBalance)
+	t.Run("dashboard never treats open risk as a flat account", func(t *testing.T) {
+		status, err := dashboardService(db).Edge(ctx, runningValidation.ValidationID, plannedAt.Add(24*time.Hour))
+		if err != nil || status.Status != "INSUFFICIENT_DATA" || len(status.Blockers) != 1 || status.Blockers[0] != "active_positions_require_marked_accounting" {
+			t.Fatal(status, err)
+		}
+	})
 
 	close := testPaperPositionClose(plannedAt.Add(8 * time.Hour))
 	close.PositionID = position.PositionID
@@ -262,6 +268,12 @@ func TestPaperEquityEventRepositoryIntegrationTableDriven(t *testing.T) {
 		t.Run(tt.name, tt.run)
 	}
 	assertAccount(t, "", event.EquityAfter)
+	t.Run("dashboard uses realized equity from the source close", func(t *testing.T) {
+		status, err := dashboardService(db).Edge(ctx, runningValidation.ValidationID, plannedAt.Add(24*time.Hour))
+		if err != nil || len(status.Windows) != 3 || status.Windows[1].Trades != 1 || !status.Windows[1].NetPnL.Equal(event.NetPnL) || status.Baseline != nil || status.Status == "NO_ALERT" {
+			t.Fatal(status, err)
+		}
+	})
 	t.Run("account does not hide future records", func(t *testing.T) {
 		if ledger, err := postgres.NewPaperAccountRepository(db).LoadPaperAccountLedger(ctx, domainpaper.AccountLedgerQuery{ValidationID: runningValidation.ValidationID, AsOf: plannedAt.Add(4 * time.Hour)}); err == nil || ledger.Validation.ValidationID != "" {
 			t.Fatalf("future ledger returned usable balance: %+v %v", ledger, err)
@@ -278,6 +290,9 @@ func TestPaperEquityEventRepositoryIntegrationTableDriven(t *testing.T) {
 		}()
 		if _, err := postgres.NewPaperAccountRepository(db).LoadPaperAccountLedger(ctx, domainpaper.AccountLedgerQuery{ValidationID: runningValidation.ValidationID, AsOf: plannedAt.Add(24 * time.Hour)}); err == nil {
 			t.Fatal("well-formed but source-mismatched equity accepted")
+		}
+		if got, err := dashboardService(db).Edge(ctx, runningValidation.ValidationID, plannedAt.Add(24*time.Hour)); err == nil || got.ValidationID != "" {
+			t.Fatal("dashboard returned mismatched equity", got, err)
 		}
 	})
 	t.Run("account reads are repeatable read and read only", func(t *testing.T) {

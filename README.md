@@ -149,6 +149,10 @@ at equal fixed quantity. The comparison includes candle-close drawdowns, net
 returns and separate fee, spread and slippage totals. Verification v8 rebuilds
 both paths from archived candles and test trades before verified export.
 
+The opt-in [local dashboard API](docs/dashboard-api.md) exposes 12 authenticated
+GET routes for hypotheses, reports, PAPER/LIVE journals, risk events and rolling
+PAPER diagnostics. It is disabled by default and has no trading endpoints.
+
 ## Current Scope
 
 This repository has progressed from the Phase 1 market-data foundation through research and paper-validation lifecycle slices, and has started the Phase 7 risk boundary:
@@ -908,4 +912,4 @@ make paper-settle PAPER_EVENT_ID=paper_equity_001 PAPER_CLOSE_ID=paper_close_001
 
 Exchange-specific code must stay under `internal/exchanges/bybit` when it is added. Business logic should consume internal domain models from `internal/marketdata`, not raw Bybit responses.
 
-Autonomous strategy execution, ML, dashboard, Telegram, advanced portfolio risk, and edge-decay logic are intentionally not implemented yet. Domain strategies select/generate proposals without storage or execution. Authorized application generation verifies a reviewed PAPER binding and current persisted evidence before passing a database-derived snapshot to the signal journal; it cannot size or submit orders or authorize LIVE.
+Autonomous strategy execution, ML, a visual dashboard, Telegram, advanced portfolio risk and automatic edge-decay actions remain outstanding. Domain strategies select/generate proposals without storage or execution. Authorized application generation verifies a reviewed PAPER binding and current persisted evidence before passing a database-derived snapshot to the signal journal; it cannot size or submit orders or authorize LIVE.

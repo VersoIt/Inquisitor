@@ -172,6 +172,30 @@ spread and slippage totals. Consistency v8 reconstructs the comparisons from
 archived test inputs. This does not cover ordinary backtests, intrabar risk,
 funding or portfolio acceptance. No historical audit row is reclassified.
 
+### Phase 12 Follow-up (2026-12-13)
+
+The [read-only dashboard API](dashboard-api.md) addresses the following seven
+section 34 checklist entries. This is a scoped follow-up to the original CSV,
+not a re-audit of the other 121 entries. The API serves stored observations;
+it cannot fill in missing upstream lifecycles.
+
+| Source line | Delivered evidence |
+| --- | --- |
+| 2360 | Authenticated loopback GET API, read-only snapshots and SELECT-only integration role |
+| 2361 | Paginated hypotheses with version and matching last result |
+| 2362 | Report index and validated research report by run ID |
+| 2363 | PAPER validations/open positions and LIVE submission, account, position and loop state |
+| 2364 | Risk decisions and kill-switch history including the current event |
+| 2365 | Computed PAPER edge status with explicit scope, blockers and warning reasons; no LIVE verdict |
+| 2368 | UI-consumable versioned JSON routes, documented contract and a loopback client test covering all routes |
+
+Evidence: `cmd/dashboard-api`, `internal/app/dashboard`, `internal/edge`,
+`internal/storage/postgres/dashboard_test.go` and the existing paper equity
+integration fixture. Counting the seven API requirements at their stated scope
+adds 7/128 (5.47 percentage points) to the historical checklist. No Phase 10
+entry is promoted: LIVE monitoring, drift measures and operational enforcement
+are not complete. This is not a deployment or profitability measure.
+
 Delivery priority: finish the original specification in verified vertical slices,
 without confusing completed infrastructure with a profitable strategy. Admission
 to paper/live remains subject to the original research and safety gates.
@@ -199,9 +223,9 @@ This is diagnostic evidence, not a retuned candidate or new trading permission.
 | 7: Risk/Kill Switch | Decimal sizing, versioned PAPER entry-cost reserve with audit evidence, trade limits, market filters, persistent decisions and manual Kill Switch | Audit all automatic Kill Switch triggers and recovery paths; complete execution-model acceptance against specification |
 | 8: Paper | Order/fill/position/equity journals, immutable unfilled-ticket cancellation with fill/cancel fence, costs, settlement, bounded execution cycle, signal-backed guards/reports, source inspection CLIs, sourced trend operator and database account/revision fencing for managed run/ticket/fill admission | Unified worker orchestration, admission for unmanaged paths, marked open-account context, global portfolio reservations and sustained paper acceptance |
 | 9: Live micro | Explicit startup gates, submission journals, Bybit private adapters, reconciliation, operator commands | Complete live lifecycle including partial fills/exits/balance synchronization and acceptance after paper validation |
-| 10: Edge/meta | Selector accepts an explicit disabled/decayed flag | Rolling performance checks, baseline comparisons, persisted actions, automatic disabling and performance-aware selection |
+| 10: Edge/meta | Rolling realized PAPER windows, backtest deltas, warnings and existing selector flags | LIVE comparisons, R/slippage drift, durable checks/actions, automatic disabling and performance-aware selection |
 | 11: Portfolio | Risk engine checks supplied exposure/position count; validation-local realized account and flat-inventory reconciliation | Marked/global portfolio calculation, open-risk aggregation, reservations, strategy exposure and allocation constraints |
-| 12: Read-only API | CLI/report and domain/repository boundaries | Read-only API for hypotheses, reports, paper/live state, risk events and edge status |
+| 12: Read-only API | Authenticated local API for hypotheses, reports, paper/live state, risk events and scoped PAPER edge status | Future visual UI and additional upstream evidence as other phases mature |
 
 ## Strategy Contract
 
