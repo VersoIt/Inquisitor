@@ -221,10 +221,10 @@ func writeReceipts(out io.Writer, r outputReceipts) error {
 		line := fmt.Sprintf("walk-forward review consistency verified: version=%s scope=recorded_summaries_metrics_and_captured_ledgers "+
 			"id=%q sha256=%s review_status=%s windows=%d test_trades=%d summary_version=%q test_summaries=%d "+
 			"train_ledger_version=%q train_trades=%d train_summaries=%d execution_version=%q execution_trades=%d "+
-			"candle_archive_version=%q candle_archive_sha256=%q source_candles=%d candle_reference_trades=%d\n",
+			"candle_archive_version=%q candle_archive_sha256=%q source_candles=%d candle_reference_trades=%d activity_samples=%d\n",
 			p.Version, p.DiagnosticID, p.ReportSHA256, p.ReviewStatus, p.Windows, p.TestTrades,
 			p.SummaryVersion, p.TestSummaries, p.TrainLedgerVersion, p.TrainTrades, p.TrainSummaries, p.ExecutionVersion, p.ExecutionTrades,
-			p.CandleArchiveVersion, p.CandleArchiveSHA256, p.SourceCandles, p.CandleReferenceTrades)
+			p.CandleArchiveVersion, p.CandleArchiveSHA256, p.SourceCandles, p.CandleReferenceTrades, p.ActivitySamples)
 		reviewErr = writeArchivedBytes(context.Background(), out, []byte(line))
 	}
 	return errors.Join(loadErr, fileErr, reviewErr)

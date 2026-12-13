@@ -155,6 +155,16 @@ no partial report. The archive is retained even for skipped/empty evaluations.
 This is a durable execution-price slice, not all-source feature/signal replay,
 provider authentication or historical fillability. No whole audit row is reclassified.
 
+The [closed-trade activity slice](research-trade-activity.md) now computes holding
+and exposure time, realized peak-to-recovery duration, consecutive losses, average
+win/loss, extrema, net return and a fees-only gross/net gap in ordinary full-tape
+backtests and all holding walk-forward train/test samples. Versioned observations
+are validated, persisted in existing JSONB and exposed in JSON/Markdown reports.
+Consistency v7 reconstructs present activity from captured rows, including empty
+samples, without inventing legacy observations or granting trading permission.
+Marked/intratrade risk, Sharpe/Sortino/Calmar, benchmarks and portfolio acceptance
+remain open; the historical 72/128 audit is not reclassified by this slice.
+
 Delivery priority: finish the original specification in verified vertical slices,
 without confusing completed infrastructure with a profitable strategy. Admission
 to paper/live remains subject to the original research and safety gates.

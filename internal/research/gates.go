@@ -77,6 +77,9 @@ func EvaluateMetricsGates(metrics Metrics, policy ResultGatePolicy) (ResultGateE
 	if problems := validateOutlierRobustness(metrics); len(problems) > 0 {
 		return ResultGateEvaluation{}, fmt.Errorf("invalid outlier evidence: %s", strings.Join(problems, "; "))
 	}
+	if problems := validateTradeActivityMetrics(metrics); len(problems) > 0 {
+		return ResultGateEvaluation{}, fmt.Errorf("invalid trade activity evidence: %s", strings.Join(problems, "; "))
+	}
 
 	evaluation := ResultGateEvaluation{
 		Enabled: policy.Enabled,

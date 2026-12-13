@@ -66,6 +66,58 @@ func TestServiceBacktestRulesRecordsCostAwareInconclusiveResult(t *testing.T) {
 	if assembler.calls != 3 {
 		t.Fatalf("feature assembler calls mismatch: got %d want 3", assembler.calls)
 	}
+	a := got.Result.Metrics.TradeActivity
+	if a == nil || a.Version != domainbacktest.TradeActivityVersion || a.ExposureNS != int64(3*time.Minute) || a.ExposurePct.String() != "100" || a.AverageWinQuote.String() != "1.5" || a.AverageLossQuote.String() != "1" || a.MaxLosingStreak != 1 || a.NetReturnPct.String() != "0.2" || a.MaxRealizedDrawdownDurationNS != int64(2*time.Minute) {
+		t.Fatal("ordinary backtest omitted activity metrics", a)
+	}
+}
+
+func TestServiceBacktestActivityPeriodExposesLegacyExitExtension(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		bounded    bool
+		trades     int
+		endOffset  time.Duration
+		exposure   time.Duration
+		percentage string
+	}{
+		{"legacy_extended", false, 2, time.Minute, 4 * time.Minute, "100"},
+		{"bounded", true, 1, 0, 2 * time.Minute, "66.66666666666666666666666666666667"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			at := time.Date(2026, 6, 17, 12, 0, 0, 0, time.UTC)
+			h := singleMarketHypothesisRecord(t, at.Add(-time.Hour))
+			run := ruleEvaluationRun(t, at, h)
+			regimes := &fakeRegimeRepository{statesByKey: map[string][]domainregime.State{
+				"BTCUSDT|1": {
+					testRuleRegimeState(at.Add(-3*time.Minute), domainregime.RegimeTrendUp, 80),
+					testRuleRegimeState(at.Add(-2*time.Minute), domainregime.RegimeTrendUp, 80),
+					testRuleRegimeState(at.Add(-time.Minute), domainregime.RegimeTrendUp, 80),
+				},
+			}}
+			candles := &fakeCandleRepository{candles: []marketdata.Candle{
+				testBacktestCandle(at.Add(-3*time.Minute), "100", "101"),
+				testBacktestCandle(at.Add(-2*time.Minute), "100", "102"),
+				testBacktestCandle(at.Add(-time.Minute), "100", "103"),
+				testBacktestCandle(at, "100", "104"),
+			}}
+			recorder := &fakeResultRecorder{stats: domainresearch.RecordResultStats{RunUpdated: 1, ResultInserted: 1}}
+			service := testBacktestService(at, h, run, recorder, regimes, &fakeFeatureAssembler{featureSet: ruleFeatureSet("101", "100")}, candles)
+			req := validBacktestRequest(t, run.RunID)
+			req.HoldingPeriodCandles, req.CloseWithinWindow = 2, tc.bounded
+			got, err := service.BacktestRules(context.Background(), req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			a := got.Result.Metrics.TradeActivity
+			if a == nil || a.Trades != tc.trades || !a.Start.Equal(run.WindowStart) || !a.End.Equal(run.WindowEnd.Add(tc.endOffset)) || a.ExposureNS != int64(tc.exposure) || a.ExposurePct.String() != tc.percentage {
+				t.Fatal("activity clipped or extended the wrong period", a)
+			}
+			if len(candles.queries) != 1 || recorder.result.RunID != run.RunID || recorder.result.Metrics.TradeActivity == nil {
+				t.Fatal("activity changed source reads or was not recorded", candles.queries, recorder.result)
+			}
+		})
+	}
 }
 
 func TestServiceBacktestRulesRecordsOutOfSampleSplitMetrics(t *testing.T) {

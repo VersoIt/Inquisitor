@@ -169,6 +169,17 @@ func (s *Service) BacktestRules(ctx context.Context, req BacktestRequest) (Backt
 		return BacktestResult{}, err
 	}
 	metrics := backtestMetrics(generation.Coverage, summary, split, walkForward, skipped)
+	activityEnd := run.WindowEnd
+	for _, trade := range trades {
+		if trade.Exit.Time.After(activityEnd) {
+			activityEnd = trade.Exit.Time
+		}
+	}
+	activity, err := domainbacktest.AnalyzeTradeActivity(ctx, req.InitialEquity, run.WindowStart, activityEnd, trades)
+	if err != nil {
+		return BacktestResult{}, err
+	}
+	metrics.TradeActivity = &activity
 	outliers, err := domainresearch.SummarizeOutlierRobustness(ctx, trades, req.OutOfSampleStart)
 	if err != nil {
 		return BacktestResult{}, err

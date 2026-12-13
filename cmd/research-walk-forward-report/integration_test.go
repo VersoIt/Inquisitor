@@ -249,7 +249,7 @@ func TestRequiredStatisticsExportUsesJournalOnlyRoleAndLeavesEvidenceUnchanged(t
 		t.Fatal(err)
 	}
 	journal := postgres.NewHoldingDiagnosticRepository(db)
-	archives := []research.HoldingDiagnostic{fixedStatisticsDiagnostic(t), archivedDiagnostic(t), capturedTrainDiagnostic(t), modeledExecutionDiagnostic(t), sourceCandleDiagnostic(t)}
+	archives := []research.HoldingDiagnostic{fixedStatisticsDiagnostic(t), archivedDiagnostic(t), capturedTrainDiagnostic(t), modeledExecutionDiagnostic(t), sourceCandleDiagnostic(t), tradeActivityDiagnostic(t)}
 	for _, d := range archives {
 		if _, err := journal.RecordHoldingDiagnostic(ctx, d); err != nil {
 			t.Fatal(err)
@@ -265,6 +265,7 @@ func TestRequiredStatisticsExportUsesJournalOnlyRoleAndLeavesEvidenceUnchanged(t
 		{2, []string{"-require-train-ledgers"}, true}, {0, []string{"-require-train-ledgers"}, false},
 		{3, []string{"-require-train-ledgers", "-require-modeled-execution"}, true}, {2, []string{"-require-modeled-execution"}, false},
 		{4, []string{"-require-source-candles"}, true}, {3, []string{"-require-source-candles"}, false},
+		{5, []string{"-require-source-candles"}, true},
 	} {
 		d := archives[tc.index]
 		path := filepath.Join(t.TempDir(), "strict-report.json")
@@ -282,8 +283,11 @@ func TestRequiredStatisticsExportUsesJournalOnlyRoleAndLeavesEvidenceUnchanged(t
 			if tc.index >= 3 && !strings.Contains(diag.String(), "execution_trades=6") {
 				t.Fatal("modeled execution coverage lost", diag.String())
 			}
-			if tc.index == 4 && (!strings.Contains(diag.String(), "source_candles=1440") || !strings.Contains(diag.String(), "candle_reference_trades=6")) {
+			if tc.index >= 4 && (!strings.Contains(diag.String(), "source_candles=1440") || !strings.Contains(diag.String(), "candle_reference_trades=6")) {
 				t.Fatal("source candle coverage lost", diag.String())
+			}
+			if tc.index == 5 && !strings.Contains(diag.String(), "activity_samples=6") {
+				t.Fatal("activity reconstruction coverage lost", diag.String())
 			}
 			file, err := os.ReadFile(path)
 			if err != nil || !bytes.Equal(file, d.ReportJSON) {
@@ -302,7 +306,7 @@ func TestRequiredStatisticsExportUsesJournalOnlyRoleAndLeavesEvidenceUnchanged(t
 			t.Fatal("strict export changed archive", err)
 		}
 	}
-	for table, expected := range map[string]int{"research_holding_diagnostics": 5, "research_results": 0, "paper_strategy_approvals": 0} {
+	for table, expected := range map[string]int{"research_holding_diagnostics": 6, "research_results": 0, "paper_strategy_approvals": 0} {
 		var count int
 		if err := db.QueryRowContext(ctx, "SELECT count(*) FROM "+table).Scan(&count); err != nil || count != expected {
 			t.Fatal("strict export changed lifecycle journals", table, count, err)

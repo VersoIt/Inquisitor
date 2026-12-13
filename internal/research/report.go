@@ -74,6 +74,9 @@ func BuildReport(input ReportInput) (Report, error) {
 	if input.Run.RunID != input.Result.RunID {
 		return Report{}, errors.New("research report validation failed: result run_id must match research run")
 	}
+	if err := ValidateTradeActivityPeriod(input.Run.WindowStart, input.Run.WindowEnd, input.Result.Metrics); err != nil {
+		return Report{}, err
+	}
 	if input.GeneratedAt.IsZero() {
 		return Report{}, errors.New("research report validation failed: generated_at is required")
 	}
@@ -239,6 +242,9 @@ func RenderReportMarkdown(report Report) ([]byte, error) {
 	}
 	writeMarkdownTable(&builder, rows)
 	builder.WriteString("\n")
+	if a := report.Result.Metrics.TradeActivity; a != nil {
+		writeTradeActivityMarkdown(&builder, a)
+	}
 	if p := report.Result.Metrics.RegimePerformance; p != nil {
 		builder.WriteString("## Entry Regime Performance\n\n")
 		builder.WriteString("Contract: `" + p.Version + "`. Full ledger; expectancy is quote currency, not R.\n\n")
@@ -306,6 +312,10 @@ func RenderReportMarkdown(report Report) ([]byte, error) {
 
 func ValidateReport(report Report) error {
 	var problems []string
+	problems = append(problems, validateTradeActivityMetrics(report.Result.Metrics)...)
+	if err := ValidateTradeActivityPeriod(report.Run.WindowStart, report.Run.WindowEnd, report.Result.Metrics); err != nil {
+		problems = append(problems, err.Error())
+	}
 	problems = append(problems, validateRegimePerformance(report.Result.Metrics)...)
 	problems = append(problems, validateOutlierRobustness(report.Result.Metrics)...)
 	if report.SchemaVersion != ReportSchemaVersion {

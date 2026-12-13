@@ -136,6 +136,14 @@ against those retained candles; `-require-source-candles` rejects missing legacy
 This does not independently replay features or authenticate provider prices.
 This does not certify their data provenance or enable trading.
 
+New backtests and holding walk-forward samples now include
+[closed-trade activity metrics](docs/research-trade-activity.md): holding/exposure
+time, realized drawdown duration, losing streak, average win/loss, best/worst and
+net return. JSON/Markdown and PostgreSQL retain the versioned observations.
+Consistency v7 reconstructs present activity from captured train/test rows and
+reports `activity_samples`; legacy missing observations are not invented.
+These are descriptive closed-trade statistics, not marked-equity risk or approval.
+
 ## Current Scope
 
 This repository has progressed from the Phase 1 market-data foundation through research and paper-validation lifecycle slices, and has started the Phase 7 risk boundary:

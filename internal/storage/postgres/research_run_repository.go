@@ -175,6 +175,9 @@ func (r *ResearchRunRepository) RecordResult(ctx context.Context, run domainrese
 	if run.RunID != result.RunID || run.Status != result.FinalStatus {
 		return domainresearch.RecordResultStats{}, fmt.Errorf("research result must match finalized run")
 	}
+	if err := domainresearch.ValidateTradeActivityPeriod(run.WindowStart, run.WindowEnd, result.Metrics); err != nil {
+		return domainresearch.RecordResultStats{}, err
+	}
 
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {

@@ -305,6 +305,11 @@ func (s *Service) evaluateHoldingSample(ctx context.Context, req HoldingWalkForw
 		return HoldingWalkForwardSample{}, nil, err
 	}
 	metrics.RegimePerformance, metrics.OutlierRobustness = &regimes, &outliers
+	activity, err := backtest.AnalyzeTradeActivity(ctx, req.InitialEquity, start, end, g.Trades)
+	if err != nil {
+		return HoldingWalkForwardSample{}, nil, err
+	}
+	metrics.TradeActivity = &activity
 	ledgerHash, err := holdingLedgerHash(ctx, g.RegimeTrades)
 	if err != nil {
 		return HoldingWalkForwardSample{}, nil, err

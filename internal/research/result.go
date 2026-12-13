@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/VersoIt/Inquisitor/internal/backtest"
 	"github.com/shopspring/decimal"
 )
 
@@ -20,8 +21,9 @@ const (
 )
 
 type Metrics struct {
-	RegimePerformance *RegimePerformance `json:"regime_performance,omitempty"`
-	OutlierRobustness *OutlierRobustness `json:"outlier_robustness,omitempty"`
+	TradeActivity     *backtest.TradeActivity `json:"trade_activity,omitempty"`
+	RegimePerformance *RegimePerformance      `json:"regime_performance,omitempty"`
+	OutlierRobustness *OutlierRobustness      `json:"outlier_robustness,omitempty"`
 
 	Trades                         int     `json:"trades"`
 	RegimeStates                   int     `json:"regime_states"`
@@ -145,6 +147,7 @@ func NewResult(input ResultInput) (Result, error) {
 }
 
 func cloneMetrics(m Metrics) Metrics {
+	m.TradeActivity = backtest.CloneTradeActivity(m.TradeActivity)
 	m.RegimePerformance = cloneRegimePerformance(m.RegimePerformance)
 	m.OutlierRobustness = cloneOutlierRobustness(m.OutlierRobustness)
 	return m
@@ -159,6 +162,9 @@ func FinalizeRun(run Run, result Result) (Run, error) {
 	}
 	if run.RunID != result.RunID {
 		return Run{}, errors.New("result run_id must match research run")
+	}
+	if err := ValidateTradeActivityPeriod(run.WindowStart, run.WindowEnd, result.Metrics); err != nil {
+		return Run{}, err
 	}
 	if IsFinalStatus(run.Status) && run.Status != result.FinalStatus {
 		return Run{}, errors.New("final research run status cannot be changed")
@@ -331,6 +337,7 @@ func validateMetrics(finalStatus Status, outcome Outcome, metrics Metrics) []str
 	problems = append(problems, validateTemporalMetrics(metrics)...)
 	problems = append(problems, validateRegimePerformance(metrics)...)
 	problems = append(problems, validateOutlierRobustness(metrics)...)
+	problems = append(problems, validateTradeActivityMetrics(metrics)...)
 	problems = append(problems, validateOptionalDecimalMetric("metrics.gross_profit", metrics.GrossProfit, true)...)
 	problems = append(problems, validateOptionalDecimalMetric("metrics.gross_loss", metrics.GrossLoss, true)...)
 	problems = append(problems, validateOptionalDecimalMetric("metrics.total_fees", metrics.TotalFees, true)...)

@@ -64,6 +64,34 @@ func sourceCandleDiagnostic(t *testing.T) research.HoldingDiagnostic {
 	return encodeStatisticsDiagnostic(t, r, "archive_source_candles_001", d.RecordedAt)
 }
 
+func tradeActivityDiagnostic(t *testing.T) research.HoldingDiagnostic {
+	t.Helper()
+	d := sourceCandleDiagnostic(t)
+	var r app.HoldingWalkForwardResult
+	if err := json.Unmarshal(d.ReportJSON, &r); err != nil {
+		t.Fatal(err)
+	}
+	attach := func(s *app.HoldingWalkForwardSample, rows []research.RegimeTrade) {
+		var trades []backtest.RoundTrip
+		for _, row := range rows {
+			trades = append(trades, row.Trade)
+		}
+		a, err := backtest.AnalyzeTradeActivity(context.Background(), r.Settings.InitialEquity, s.Start, s.End, trades)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.Metrics.TradeActivity = &a
+	}
+	for i := range r.Windows {
+		w := &r.Windows[i]
+		for j := range w.Training {
+			attach(&w.Training[j].Sample, w.Training[j].Ledger.Rows)
+		}
+		attach(w.Test, w.TestTrades)
+	}
+	return encodeStatisticsDiagnostic(t, r, "archive_trade_activity_001", d.RecordedAt)
+}
+
 func statisticsDiagnostic(t *testing.T, captureTrain, modeledExecution bool) research.HoldingDiagnostic {
 	t.Helper()
 	legacy := archivedDiagnostic(t)

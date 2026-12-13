@@ -14,7 +14,7 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-const HoldingReviewConsistencyVersion = "holding-review-consistency-v6"
+const HoldingReviewConsistencyVersion = "holding-review-consistency-v7"
 
 type HoldingReviewConsistency struct {
 	Version               string
@@ -35,6 +35,7 @@ type HoldingReviewConsistency struct {
 	CandleArchiveSHA256   string
 	SourceCandles         int
 	CandleReferenceTrades int
+	ActivitySamples       int
 }
 
 // VerifyHoldingReviewConsistency checks summaries, metrics and captured trade rows.
@@ -89,6 +90,7 @@ func VerifyHoldingReviewConsistency(ctx context.Context, d domain.HoldingDiagnos
 	testTrades := 0
 	testSummaries := 0
 	trainTrades, trainSummaries := 0, 0
+	activitySamples := 0
 	for i, w := range r.Windows {
 		if err := ctx.Err(); err != nil {
 			return HoldingReviewConsistency{}, err
@@ -113,6 +115,9 @@ func VerifyHoldingReviewConsistency(ctx context.Context, d domain.HoldingDiagnos
 				}
 				trainTrades += len(t.Ledger.Rows)
 				trainSummaries++
+				if t.Sample.Metrics.TradeActivity != nil {
+					activitySamples++
+				}
 			} else if t.Ledger != nil {
 				return HoldingReviewConsistency{}, fmt.Errorf("train ledger present without frozen ledger version")
 			}
@@ -148,6 +153,9 @@ func VerifyHoldingReviewConsistency(ctx context.Context, d domain.HoldingDiagnos
 			return HoldingReviewConsistency{}, fmt.Errorf("window %d test ledger: %w", i+1, err)
 		}
 		testTrades += len(w.TestTrades)
+		if w.Test.Metrics.TradeActivity != nil {
+			activitySamples++
+		}
 		if r.Settings.SummaryVersion == backtest.FixedSummaryVersion {
 			testSummaries++
 		}
@@ -230,6 +238,7 @@ func VerifyHoldingReviewConsistency(ctx context.Context, d domain.HoldingDiagnos
 		ExecutionVersion: r.Settings.ExecutionVersion, ExecutionTrades: executionTrades,
 		CandleArchiveVersion: r.Settings.CandleArchiveVersion, CandleArchiveSHA256: archiveHash,
 		SourceCandles: sourceCandles, CandleReferenceTrades: references,
+		ActivitySamples: activitySamples,
 	}, nil
 }
 
@@ -276,6 +285,10 @@ func verifyHoldingSample(s HoldingWalkForwardSample, start, end time.Time, bars 
 	expected.RegimeAnalysisIncluded = b.Trades > 0
 	expected.FeatureEvaluationFailures = s.Skipped.FeatureIncomplete
 	expected.RegimePerformance, expected.OutlierRobustness = s.Metrics.RegimePerformance, s.Metrics.OutlierRobustness
+	expected.TradeActivity = s.Metrics.TradeActivity
+	if s.Metrics.TradeActivity != nil && (!s.Metrics.TradeActivity.Start.Equal(start) || !s.Metrics.TradeActivity.End.Equal(end)) {
+		return fmt.Errorf("sample trade activity period mismatch")
+	}
 	if !holdingJSONEqual(expected, s.Metrics) {
 		return fmt.Errorf("sample metrics projection mismatch")
 	}

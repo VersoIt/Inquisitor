@@ -112,6 +112,15 @@ func verifyHoldingLedger(ctx context.Context, sample HoldingWalkForwardSample, r
 			return fmt.Errorf("ledger fixed summary statistics mismatch")
 		}
 	}
+	if sample.Metrics.TradeActivity != nil {
+		activity, err := backtest.AnalyzeTradeActivity(ctx, settings.InitialEquity, sample.Start, sample.End, trades)
+		if err != nil {
+			return err
+		}
+		if !holdingJSONEqual(activity, *sample.Metrics.TradeActivity) {
+			return fmt.Errorf("ledger trade activity claims mismatch")
+		}
+	}
 	if sample.Metrics.RegimePerformance == nil || !holdingJSONEqual(regimes, *sample.Metrics.RegimePerformance) || sample.Metrics.OutlierRobustness == nil || !holdingJSONEqual(outliers, *sample.Metrics.OutlierRobustness) {
 		return fmt.Errorf("ledger attribution/outlier claims mismatch")
 	}
