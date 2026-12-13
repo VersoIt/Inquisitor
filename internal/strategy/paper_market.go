@@ -183,6 +183,19 @@ func BuildPaperMarketSnapshot(q PaperMarketQuery, p PaperMarketPolicy, f PaperMa
 	return out, nil
 }
 
+func PaperExecutionQuote(b marketdata.OrderbookSnapshot, q PaperMarketQuery, p PaperMarketPolicy) (PaperMarketQuote, error) {
+	if err := ValidatePaperMarketQuery(q); err != nil {
+		return PaperMarketQuote{}, err
+	}
+	if err := ValidatePaperMarketPolicy(p); err != nil {
+		return PaperMarketQuote{}, err
+	}
+	if !slices.Contains(p.AllowedSymbols, q.Scope.Symbol) {
+		return PaperMarketQuote{}, fmt.Errorf("paper execution symbol is not configured")
+	}
+	return buildPaperMarketQuote(b, q, p)
+}
+
 func buildPaperMarketQuote(b marketdata.OrderbookSnapshot, q PaperMarketQuery, p PaperMarketPolicy) (PaperMarketQuote, error) {
 	if err := validator.ValidateOrderbookSnapshot(b); err != nil {
 		return PaperMarketQuote{}, err

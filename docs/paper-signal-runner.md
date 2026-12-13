@@ -1,9 +1,10 @@
 # Sourced Paper Signal Runner
 
-`cmd/paper-signal` performs one explicit trend evaluation using database-sourced
+`cmd/paper-signal` in its default signal-only mode performs one explicit trend evaluation using database-sourced
 market/account observations, current reviewed PAPER authorization and the existing
 signal/risk/ticket cycle. It never calls exchange APIs, fills a ticket, opens a
-position, starts a worker or grants research approval.
+position, starts a worker or grants research approval. For the separate opt-in
+execution profile, see [single-signal lifecycle](paper-signal-lifecycle.md).
 
 ## Operator Contract
 
@@ -98,6 +99,6 @@ unfinished inputs without revision proof require reconciliation, not auto-resume
 Market/account reads remain individually coherent, not one cross-source atomic
 capital reservation. Global/marked portfolio accounting, admission for unmanaged
 validations, exact research-to-code/
-config provenance, autonomous scheduling, other strategy profiles, entry/exit
-orchestration and sustained live-data paper acceptance remain outstanding.
+config provenance, autonomous scheduling, other strategy profiles and sustained
+live-data paper acceptance remain outstanding.
 No production-readiness or profitability claim follows from these tests.

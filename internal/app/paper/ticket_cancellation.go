@@ -63,6 +63,11 @@ func (s *TicketCancellationService) Inspect(ctx context.Context, validationID, t
 	if err != nil {
 		return InspectTicketCancellationResult{}, err
 	}
+	return s.inspectTicket(ctx, t)
+}
+
+func (s *TicketCancellationService) inspectTicket(ctx context.Context, t domain.OrderTicket) (InspectTicketCancellationResult, error) {
+	validationID, ticketID := t.ValidationID, t.TicketID
 	c, err := s.cancellations.LoadTicketCancellation(ctx, validationID, ticketID)
 	if err != nil && !errors.Is(err, domain.ErrTicketCancellationNotFound) {
 		return InspectTicketCancellationResult{}, err

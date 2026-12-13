@@ -165,6 +165,31 @@ func TestValidateOrderFillQueryRejectsInvalidInputsTableDriven(t *testing.T) {
 	}
 }
 
+func TestPaperFeesRejectRoundedAmountsBelowSixteenDecimalPlaces(t *testing.T) {
+	for _, rounded := range []bool{false, true} {
+		entry := validOrderFill()
+		exit := validPositionClose()
+		delta := decimal.RequireFromString("0.000000000000001")
+		entry.ExecutedPrice = entry.ExecutedPrice.Add(delta)
+		entry.Notional = entry.ExecutedPrice.Mul(entry.Quantity)
+		exit.ExitPrice = exit.ExitPrice.Add(delta)
+		exit.ExitNotional = exit.ExitPrice.Mul(exit.Quantity)
+		if !rounded {
+			// Quantity 0.5 at 6 bps: the additional fee is exactly 3e-19.
+			fee := decimal.RequireFromString("0.0000000000000000003")
+			entry.Fee = entry.Fee.Add(fee)
+			exit.ExitFee = exit.ExitFee.Add(fee)
+		}
+		recomputePositionClose(&exit)
+		if err := paper.ValidateOrderFill(entry); (err != nil) != rounded {
+			t.Fatal("entry", rounded, err)
+		}
+		if err := paper.ValidatePositionClose(exit); (err != nil) != rounded {
+			t.Fatal("exit", rounded, err)
+		}
+	}
+}
+
 func validOrderFill() paper.OrderFill {
 	ticket := validOrderTicket()
 	filledAt := ticket.CreatedAt.Add(time.Minute)

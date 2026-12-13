@@ -15,6 +15,7 @@ import (
 
 	apppaper "github.com/VersoIt/Inquisitor/internal/app/paper"
 	appstrategy "github.com/VersoIt/Inquisitor/internal/app/strategy"
+	"github.com/VersoIt/Inquisitor/internal/backtest"
 	"github.com/VersoIt/Inquisitor/internal/clock"
 	"github.com/VersoIt/Inquisitor/internal/config"
 	"github.com/VersoIt/Inquisitor/internal/research"
@@ -47,7 +48,10 @@ func run(ctx context.Context, args []string, out io.Writer, d dependencies) erro
 	f := flag.NewFlagSet("paper-signal", flag.ContinueOnError)
 	f.SetOutput(out)
 	path := f.String("config", "configs/config.example.yaml", "validated PAPER config")
-	execute := f.Bool("execute", false, "explicitly journal one sourced signal and, if approved, one paper ticket; never fills")
+	execute := f.Bool("execute", false, "arm one sourced PAPER evaluation; no fills unless -lifecycle is also set")
+	lifecycle := f.Bool("lifecycle", false, "monitor one managed signal through simulated entry, exit and accounting; no exchange calls")
+	ticks := f.Int("ticks", 1, "maximum lifecycle checks (1-3600)")
+	poll := f.Duration("poll", time.Second, "delay between lifecycle checks (100ms-1m)")
 	runID := f.String("run-id", "", "stable unique run ID; reuse exactly after a failure")
 	approvalID := f.String("approval-id", "", "reviewed trend PAPER approval")
 	validationID := f.String("validation-id", "", "RUNNING paper validation bound to the approval")
@@ -66,6 +70,11 @@ func run(ctx context.Context, args []string, out io.Writer, d dependencies) erro
 	if !*execute || f.NArg() != 0 || *timeout <= 0 || *age <= 0 || *age > 24*time.Hour {
 		return fmt.Errorf("paper-signal requires -execute=true, positive bounded durations and no positional arguments")
 	}
+	var polling bool
+	f.Visit(func(v *flag.Flag) { polling = polling || v.Name == "ticks" || v.Name == "poll" })
+	if polling && !*lifecycle || *ticks < 1 || *ticks > 3600 || *poll < 100*time.Millisecond || *poll > time.Minute || *lifecycle && *timeout > time.Hour {
+		return fmt.Errorf("lifecycle requires 1-3600 checks, 100ms-1m polling and at most 1h total timeout")
+	}
 	if err := strategy.ValidatePaperRunID(*runID); err != nil {
 		return err
 	}
@@ -76,6 +85,9 @@ func run(ctx context.Context, args []string, out io.Writer, d dependencies) erro
 	}
 	if err := strategy.ValidatePaperMarketQuery(strategy.PaperMarketQuery{Scope: strategy.PaperMarketScope{Exchange: "bybit", Category: "linear", Symbol: *symbol, Interval: *interval}, AsOf: time.Unix(1, 0)}); err != nil {
 		return err
+	}
+	if len(*stop) > 64 || len(*target) > 64 || strings.ContainsAny(*stop+*target, "eE") {
+		return fmt.Errorf("trend parameters require bounded fixed-point decimals")
 	}
 	stopATR, err := decimal.NewFromString(*stop)
 	if err != nil || !stopATR.IsPositive() {
@@ -105,6 +117,9 @@ func run(ctx context.Context, args []string, out io.Writer, d dependencies) erro
 	}
 	if cfg == nil {
 		return fmt.Errorf("paper config is required")
+	}
+	if *lifecycle && (!cfg.Trading.Enabled || cfg.Live.WithdrawalPermissionAllowed || !cfg.Paper.SimulateFees || !cfg.Paper.SimulateSpread || !cfg.Paper.SimulateSlippage) {
+		return fmt.Errorf("paper lifecycle requires enabled PAPER, withdrawals disabled and all simulated costs")
 	}
 	marketPolicy, err := cfg.PaperMarketPolicy(*age)
 	if err != nil {
@@ -137,6 +152,10 @@ func run(ctx context.Context, args []string, out io.Writer, d dependencies) erro
 		return fmt.Errorf("paper signal database is required")
 	}
 	defer db.Close()
+	req := appstrategy.RunSourcedPaperRequest{RunID: *runID, ApprovalID: *approvalID, ValidationID: *validationID, Scope: scope}
+	if *lifecycle {
+		return runLifecycle(ctx, db, cfg, d.clock, req, lifecycleOptions{*age, stopATR, targetR, *ticks, *poll}, out)
+	}
 	service, err := d.build(db, cfg, d.clock, *age, stopATR, targetR)
 	if err != nil {
 		return err
@@ -144,7 +163,7 @@ func run(ctx context.Context, args []string, out io.Writer, d dependencies) erro
 	if service == nil {
 		return fmt.Errorf("paper runner is required")
 	}
-	result, err := service.Run(ctx, appstrategy.RunSourcedPaperRequest{RunID: *runID, ApprovalID: *approvalID, ValidationID: *validationID, Scope: scope})
+	result, err := service.Run(ctx, req)
 	if err != nil {
 		return err
 	}
@@ -158,6 +177,10 @@ func run(ctx context.Context, args []string, out io.Writer, d dependencies) erro
 }
 
 func buildRunner(db *sql.DB, cfg *config.Config, c clock.Clock, age time.Duration, stopATR, targetR decimal.Decimal) (runner, error) {
+	return buildProfile(db, cfg, c, age, stopATR, targetR, nil)
+}
+
+func buildProfile(db *sql.DB, cfg *config.Config, c clock.Clock, age time.Duration, stopATR, targetR decimal.Decimal, execution *backtest.CostModel) (runner, error) {
 	mp, err := cfg.PaperMarketPolicy(age)
 	if err != nil {
 		return nil, err
@@ -211,6 +234,16 @@ func buildRunner(db *sql.DB, cfg *config.Config, c clock.Clock, age time.Duratio
 	}{paperTrendProfileVersion, mp, rp, ap, tc, cfg.Trading.Enabled, cfg.Trading.AllowShort})
 	if err != nil {
 		return nil, err
+	}
+	if execution != nil {
+		// Never silently upgrade a signal-only receipt into an execution job.
+		hash, err = research.ExperimentHash(struct {
+			Version, SignalProfile string
+			Costs                  backtest.CostModel
+		}{"paper-trend-lifecycle-v1", hash, *execution})
+		if err != nil {
+			return nil, err
+		}
 	}
 	runs := postgres.NewPaperRunRepository(db)
 	return appstrategy.NewPaperRunService(appstrategy.PaperRunDependencies{Market: market, Account: apppaper.NewAccountSnapshotService(postgres.NewPaperAccountRepository(db), c), Approvals: approvals, Cycle: cycle, Journal: runs, Locker: runs, Tickets: tickets, Clock: c}, appstrategy.PaperRunSettings{ConfigSHA256: hash, TradingEnabled: cfg.Trading.Enabled, AllowShort: cfg.Trading.AllowShort})

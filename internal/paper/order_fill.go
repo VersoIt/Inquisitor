@@ -179,7 +179,7 @@ func ValidateOrderFill(fill OrderFill) error {
 	if fill.SlippageBPS.IsNegative() {
 		problems = append(problems, "slippage_bps must be greater than or equal to zero")
 	}
-	expectedFee := expectedNotional.Mul(fill.FeeBPS).Div(decimal.NewFromInt(10000))
+	expectedFee := expectedNotional.Mul(fill.FeeBPS).Shift(-4)
 	if !fill.Fee.Equal(expectedFee) {
 		problems = append(problems, "fee must equal notional times fee_bps")
 	}

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/VersoIt/Inquisitor/internal/marketdata"
 	"github.com/VersoIt/Inquisitor/internal/strategy"
 )
 
@@ -65,11 +66,7 @@ func (r *PaperMarketRepository) LoadPaperMarket(ctx context.Context, q strategy.
 	if err != nil {
 		return strategy.PaperMarketFacts{}, fmt.Errorf("load latest paper regime: %w", err)
 	}
-	out.Book, err = scanOrderbookSnapshot(tx.QueryRowContext(ctx, `SELECT exchange,category,symbol,depth,
- CASE WHEN octet_length(bids_json::text)<=$4 THEN bids_json::text END,
- CASE WHEN octet_length(asks_json::text)<=$4 THEN asks_json::text END,
- best_bid::text,best_ask::text,spread::text,spread_bps::text,update_id,sequence,exchange_time,matching_engine_time,created_at
- FROM orderbook_snapshots WHERE exchange=$1 AND category=$2 AND symbol=$3 ORDER BY exchange_time DESC,id DESC LIMIT 1`, s.Exchange, s.Category, s.Symbol, strategy.MaxPaperBookJSONBytes))
+	out.Book, err = latestPaperBook(ctx, tx, s)
 	if err != nil {
 		return strategy.PaperMarketFacts{}, fmt.Errorf("load latest paper book: %w", err)
 	}
@@ -84,4 +81,23 @@ func (r *PaperMarketRepository) LoadPaperMarket(ctx context.Context, q strategy.
 		return strategy.PaperMarketFacts{}, err
 	}
 	return out, nil
+}
+
+// LoadPaperBook does not require the signal candle or regime to still be fresh
+// when monitoring an open position. Never fall back to an older valid book.
+func (r *PaperMarketRepository) LoadPaperBook(ctx context.Context, scope strategy.PaperMarketScope) (marketdata.OrderbookSnapshot, error) {
+	if r == nil || r.db == nil {
+		return marketdata.OrderbookSnapshot{}, fmt.Errorf("paper book requires database")
+	}
+	return latestPaperBook(ctx, r.db, scope)
+}
+
+func latestPaperBook(ctx context.Context, db interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}, s strategy.PaperMarketScope) (marketdata.OrderbookSnapshot, error) {
+	return scanOrderbookSnapshot(db.QueryRowContext(ctx, `SELECT exchange,category,symbol,depth,
+ CASE WHEN octet_length(bids_json::text)<=$4 THEN bids_json::text END,
+ CASE WHEN octet_length(asks_json::text)<=$4 THEN asks_json::text END,
+ best_bid::text,best_ask::text,spread::text,spread_bps::text,update_id,sequence,exchange_time,matching_engine_time,created_at
+ FROM orderbook_snapshots WHERE exchange=$1 AND category=$2 AND symbol=$3 ORDER BY exchange_time DESC,id DESC LIMIT 1`, s.Exchange, s.Category, s.Symbol, strategy.MaxPaperBookJSONBytes))
 }

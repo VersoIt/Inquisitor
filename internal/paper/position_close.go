@@ -231,7 +231,7 @@ func ValidatePositionClose(close PositionClose) error {
 	if close.SlippageBPS.IsNegative() {
 		problems = append(problems, "slippage_bps must be greater than or equal to zero")
 	}
-	expectedExitFee := expectedExitNotional.Mul(close.ExitFeeBPS).Div(decimal.NewFromInt(10000))
+	expectedExitFee := expectedExitNotional.Mul(close.ExitFeeBPS).Shift(-4)
 	if !close.ExitFee.Equal(expectedExitFee) {
 		problems = append(problems, "exit_fee must equal exit_notional times exit_fee_bps")
 	}

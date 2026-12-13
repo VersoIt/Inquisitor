@@ -228,7 +228,7 @@ This is diagnostic evidence, not a retuned candidate or new trading permission.
 | 5: Validation | Purged fixed chronological folds, entry-regime monetary breakdown, versioned candidate/rejection gates | Trained walk-forward, parameter stability, per-regime R/drawdown and edge/sample-sufficiency acceptance, full approval lifecycle alignment |
 | 6: Strategies/selector | Trade-signal boundary, strategies/selector, durable signal audit, reviewed PAPER binding CLI, linked risk/tickets, DB-backed market/flat-account sources and bounded trend operator with frozen inputs/recovery receipts | Autonomous worker, other operator strategy profiles, exact research-to-code/config provenance and universal admission wiring |
 | 7: Risk/Kill Switch | Decimal sizing, versioned PAPER entry-cost reserve with audit evidence, trade limits, market filters, persistent decisions and manual Kill Switch | Audit all automatic Kill Switch triggers and recovery paths; complete execution-model acceptance against specification |
-| 8: Paper | Order/fill/position/equity journals, immutable unfilled-ticket cancellation with fill/cancel fence, costs, settlement, bounded execution cycle, signal-backed guards/reports, source inspection CLIs, sourced trend operator and database account/revision fencing for managed run/ticket/fill admission | Unified worker orchestration, admission for unmanaged paths, marked open-account context, global portfolio reservations and sustained paper acceptance |
+| 8: Paper | Order/fill/position/equity journals, immutable ticket cancellation, costs, settlement, guarded execution, sourced trend operator, managed account fencing and bounded single-signal lifecycle | Continuous scheduling across signals, admission for unmanaged paths, marked open-account context, global portfolio reservations and sustained paper acceptance |
 | 9: Live micro | Explicit startup gates, submission journals, Bybit private adapters, reconciliation, operator commands | Complete live lifecycle including partial fills/exits/balance synchronization and acceptance after paper validation |
 | 10: Edge/meta | Rolling realized PAPER windows, backtest deltas, warnings and existing selector flags | LIVE comparisons, R/slippage drift, durable checks/actions, automatic disabling and performance-aware selection |
 | 11: Portfolio | Risk engine checks supplied exposure/position count; validation-local realized account and flat-inventory reconciliation | Marked/global portfolio calculation, open-risk aggregation, reservations, strategy exposure and allocation constraints |
@@ -525,6 +525,16 @@ gates, revoked/missing bindings, stale data, blocked account, interrupted ticket
 completion writes, late recovery and no fills. Worker scheduling, other strategy
 profiles, unmanaged admission, marked/global portfolios and
 exact research provenance remain open. See `docs/paper-signal-runner.md`.
+
+## Single-Signal PAPER Lifecycle
+
+The opt-in [lifecycle profile](paper-signal-lifecycle.md) joins one reviewed
+sourced trend signal to a guarded simulated fill, position monitoring,
+stop/target exit and realized accounting. Tests use synthetic data, including
+failure after fill and after close, restart, revocation and terminal replay.
+Migration 033 checks exact decimal entry and exit fees without division.
+This is bounded orchestration, not a continuous scheduler, an approval grant,
+or sustained acceptance on live observations. The historical audit is unchanged.
 
 ## Managed Paper Account Fencing
 
